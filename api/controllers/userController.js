@@ -66,8 +66,13 @@ const saveToken = async (token, userId, expires, type, blacklisted = false) => {
 };
 
 const MOBILE_SESSION_DAYS = 60;
+const WEB_SESSION_MAX_SECONDS = 2 * 24 * 60 * 60;
+const ADMIN_APP_BLOCKED_MESSAGE =
+  "Admin accounts can't sign in on the Mealprep app. Please use the admin portal at app.mealprep.co.in.";
 
 const isMobileClient = (req) => req.body?.clientType === 'mobile';
+const isMobileSessionToken = (decoded) => decoded.exp - decoded.iat > WEB_SESSION_MAX_SECONDS;
+const blockAdminOnApp = (res) => res.status(403).json({ message: ADMIN_APP_BLOCKED_MESSAGE, code: 'ADMIN_APP_BLOCKED' });
 
 const generateAuthTokens = async (user, { longSession = false } = {}) => {
   const accessTokenExpires = moment().add(12, 'hours');
@@ -163,6 +168,9 @@ const getUserByEmailAndPassword = async (req, res) => {
   try {
     const user = await validateUserCredentials(email, password);
 
+    if (user && user.role === 'admin' && isMobileClient(req)) {
+      return blockAdminOnApp(res);
+    }
     if (user) {
       const tokens = await generateAuthTokens(user, { longSession: isMobileClient(req) });
       res.json({
@@ -191,6 +199,9 @@ const getUserByMobileNumberAndOtp = async (req, res) => {
   const verifyOtp = await confirmMobileOtp.findOne({ mobileNumber: mobile, otp: otp });
   if (!verifyOtp) {
     return res.status(401).json({ message: 'Invalid OTP' });
+  }
+  if (user.role === 'admin' && isMobileClient(req)) {
+    return blockAdminOnApp(res);
   }
   const tokens = await generateAuthTokens(user, { longSession: isMobileClient(req) });
   res.json({
@@ -507,6 +518,10 @@ const refreshAccessToken = async (req, res) => {
     const user = await User.findById(decoded.sub);
     if (!user) {
       return res.status(401).json({ message: 'Invalid or expired refresh token' });
+    }
+    if (user.role === 'admin' && isMobileSessionToken(decoded)) {
+      await Token.updateOne({ _id: stored._id }, { blacklisted: true });
+      return res.status(401).json({ message: ADMIN_APP_BLOCKED_MESSAGE, code: 'ADMIN_APP_BLOCKED' });
     }
 
     const accessTokenExpires = moment().add(12, 'hours');
