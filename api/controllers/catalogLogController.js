@@ -15,7 +15,8 @@ const MODULE_LABELS = {
   product: 'À la carte product',
   category: 'Product category',
   slots: 'Delivery slots',
-  'carb-type': 'Carb type'
+  'carb-type': 'Carb type',
+  coupon: 'Discount coupon'
 };
 
 const serverError = (res, label, error) => {

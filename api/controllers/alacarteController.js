@@ -46,6 +46,8 @@ const shapeOrder = (order) => ({
   })),
   subtotal: order.subtotal,
   deliveryFee: order.deliveryFee,
+  couponCode: order.couponCode || '',
+  discount: order.discount || 0,
   total: order.total,
   deliveryDate: calendarDateKey(order.deliveryDate),
   deliverySlot: order.deliverySlot,
@@ -118,7 +120,8 @@ const placeOrder = async (req, res) => {
       deliveryDate: req.body.deliveryDate,
       slot: req.body.slot,
       address: req.body.address,
-      note: req.body.note
+      note: req.body.note,
+      couponCode: typeof req.body.couponCode === 'string' ? req.body.couponCode : ''
     });
     if (result.error) return res.status(result.error.status).json({ message: result.error.message });
 
@@ -129,7 +132,9 @@ const placeOrder = async (req, res) => {
       amount: result.razorpayOrder.amount,
       currency: result.razorpayOrder.currency,
       keyId: process.env.RAZORPAY_KEY_ID,
-      total: result.order.total
+      total: result.order.total,
+      discount: result.order.discount || 0,
+      couponCode: result.order.couponCode || ''
     });
   } catch (error) {
     serverError(res, 'placing an à la carte order', error);
@@ -223,7 +228,7 @@ const getAdminSales = async (req, res) => {
     const excludedUserIds = await getExcludedUserIds();
     const orders = await AlacarteOrder.find(
       { status: { $in: PAID_STATUSES }, paidAt: { $gte: range.from, $lte: range.to }, userId: { $nin: excludedUserIds } },
-      'paidAt subtotal deliveryFee total items.quantity'
+      'paidAt subtotal deliveryFee discount total items.quantity'
     ).lean();
 
     res.json({ startDate: range.startKey, endDate: range.endKey, ...buildDailySales(orders, range.startKey, range.endKey) });

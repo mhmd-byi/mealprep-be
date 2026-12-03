@@ -37,6 +37,8 @@ const alacarteOrderSchema = new Schema(
     items: { type: [itemSchema], required: true },
     subtotal: { type: Number, required: true },
     deliveryFee: { type: Number, default: 0 },
+    couponCode: { type: String, default: '' },
+    discount: { type: Number, default: 0 },
     total: { type: Number, required: true },
     deliveryDate: { type: Date, required: true },
     deliverySlot: { type: String, required: true },

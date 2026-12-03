@@ -21,6 +21,7 @@ const {
   priceLines,
   generateOrderNumber
 } = require('./alacarteRules');
+const { evaluateCoupon, reserveCoupon, markCouponUsed, releaseCoupon } = require('./couponService');
 
 const ADMIN_ALERT_EMAIL = process.env.ADMIN_ALERT_EMAIL || 'ermoinzafarsheikh@hotmail.com';
 
@@ -74,7 +75,7 @@ const releaseStock = async (order) => {
   );
 };
 
-const createOrder = async ({ user, items, deliveryDate, slot, address, note }) => {
+const createOrder = async ({ user, items, deliveryDate, slot, address, note, couponCode }) => {
   const dateKey = String(deliveryDate || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return fail(400, 'Choose a delivery date.');
   const settings = await getSettings();
@@ -101,8 +102,14 @@ const createOrder = async ({ user, items, deliveryDate, slot, address, note }) =
     return fail(400, blocker ? `${blocker.product.name} cannot be delivered on that date because ${blocker.reason}.` : 'Choose a delivery date within the next two weeks.');
   }
 
+  let applied = null;
+  if (couponCode) {
+    applied = await evaluateCoupon({ user, code: couponCode, kind: 'alacarte', amount: priced.subtotal });
+    if (applied.error) return fail(400, applied.error);
+  }
+  const discount = applied ? applied.discount : 0;
   const deliveryFee = slotChoice.fee;
-  const total = roundMoney(priced.subtotal + deliveryFee);
+  const total = roundMoney(priced.subtotal - discount + deliveryFee);
 
   const reservation = await reserveStock(priced.lines);
   if (!reservation.ok) return fail(409, `${reservation.name} just sold out. Please update your cart.`);
@@ -120,6 +127,8 @@ const createOrder = async ({ user, items, deliveryDate, slot, address, note }) =
         items: priced.lines,
         subtotal: priced.subtotal,
         deliveryFee,
+        couponCode: applied ? applied.coupon.code : '',
+        discount,
         total,
         deliveryDate: parseCalendarDate(dateKey),
         deliverySlot: slotChoice.key,
@@ -149,6 +158,24 @@ const createOrder = async ({ user, items, deliveryDate, slot, address, note }) =
     });
     order.razorpayOrderId = razorpayOrder.id;
     await order.save();
+    if (applied) {
+      const reserved = await reserveCoupon({
+        coupon: applied.coupon,
+        user,
+        kind: 'alacarte',
+        itemLabel: `À la carte ${order.orderNumber}`,
+        listPrice: roundMoney(priced.subtotal + deliveryFee),
+        discount,
+        paid: total,
+        razorpayOrderId: razorpayOrder.id,
+        newCustomer: applied.newCustomer
+      });
+      if (reserved.error) {
+        await releaseStock(order);
+        await AlacarteOrder.deleteOne({ _id: order._id });
+        return fail(400, reserved.error);
+      }
+    }
     return { order, razorpayOrder };
   } catch (error) {
     console.error('Could not create the Razorpay order for an à la carte order:', error.message || error);
@@ -232,7 +259,9 @@ const sendAdminOrderAlert = async (order) => {
         `Order: ${order.orderNumber}\nCustomer: ${order.customerName}\nMobile: ${order.mobile}\n` +
         `Deliver on: ${shortDate(order.deliveryDate)}, ${orderSlotLabel(order)}\nAddress: ${order.address}\n` +
         (order.note ? `Note: ${order.note}\n` : '') +
-        `\n--- ITEMS ---\n${lines}\n\nSubtotal: ₹${order.subtotal}\nDelivery fee: ₹${order.deliveryFee}\nTotal paid: ₹${order.total}\n` +
+        `\n--- ITEMS ---\n${lines}\n\nSubtotal: ₹${order.subtotal}\n` +
+        (order.discount > 0 ? `Coupon ${order.couponCode}: -₹${order.discount}\n` : '') +
+        `Delivery fee: ₹${order.deliveryFee}\nTotal paid: ₹${order.total}\n` +
         `Payment ID: ${order.paymentId}\n` +
         (order.needsAttention ? `\nATTENTION: the stock ran short while this order was being paid. Please check it.\n` : '')
     });
@@ -254,6 +283,7 @@ const markPaid = async (orderId, paymentId) => {
     { new: true }
   );
   if (placed) {
+    await markCouponUsed(placed.razorpayOrderId, { refId: placed._id, paymentId });
     afterPaid(placed);
     return placed;
   }
@@ -276,7 +306,10 @@ const markPaid = async (orderId, paymentId) => {
     },
     { new: true }
   );
-  if (revived) afterPaid(revived);
+  if (revived) {
+    await markCouponUsed(revived.razorpayOrderId, { refId: revived._id, paymentId });
+    afterPaid(revived);
+  }
   return revived || current;
 };
 
@@ -311,7 +344,10 @@ const expirePendingOrders = async () => {
       { $set: { status: 'expired' }, $push: { statusHistory: { status: 'expired', at: new Date(), byName: 'System' } } },
       { new: true }
     );
-    if (expired) await releaseStock(expired);
+    if (expired) {
+      await releaseStock(expired);
+      if (expired.couponCode) await releaseCoupon(expired.razorpayOrderId);
+    }
   }
 };
 

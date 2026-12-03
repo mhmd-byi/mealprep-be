@@ -5,6 +5,7 @@ const Expense = require('../models/expenseModel');
 const ExpenseCategory = require('../models/expenseCategoryModel');
 const MealDelivery = require('../models/mealDeliveryModel');
 const AlacarteOrder = require('../models/alacarteOrderModel');
+const CouponRedemption = require('../models/couponRedemptionModel');
 const User = require('../models/userModel');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { getExcludedUserIds } = require('../utils/excludedAccounts');
@@ -32,6 +33,25 @@ const alacarteSummary = async (start, end, excludedUserIds) => {
     { $group: { _id: null, revenue: { $sum: '$total' }, orders: { $sum: 1 } } }
   ]);
   return { revenue: row ? Math.round(row.revenue * 100) / 100 : 0, orders: row ? row.orders : 0 };
+};
+
+const couponSummary = async (start, end, excludedUserIds) => {
+  const rows = await CouponRedemption.aggregate([
+    { $match: { status: 'used', usedAt: { $gte: start, $lte: end }, userId: { $nin: excludedUserIds } } },
+    { $group: { _id: '$kind', discount: { $sum: '$discount' }, uses: { $sum: 1 } } }
+  ]);
+  const part = (kind) => {
+    const row = rows.find((entry) => entry._id === kind);
+    return { discount: row ? Math.round(row.discount * 100) / 100 : 0, uses: row ? row.uses : 0 };
+  };
+  const plans = part('plan');
+  const alacarte = part('alacarte');
+  return {
+    discount: Math.round((plans.discount + alacarte.discount) * 100) / 100,
+    uses: plans.uses + alacarte.uses,
+    plans,
+    alacarte
+  };
 };
 // Categories beyond this many (by total spend in the range) fold into "Other"
 // in the month-by-month trend chart, so the stacked bar stays legible and the
@@ -405,9 +425,10 @@ const getFinanceDashboard = async (req, res) => {
     );
     todaySales.actualSale = todayActualSaleResult.total;
 
-    const [alacarte, alacarteToday] = await Promise.all([
+    const [alacarte, alacarteToday, coupons] = await Promise.all([
       alacarteSummary(queryStart, queryEnd, excludedUserIds),
-      alacarteSummary(todayBounds.start, todayBounds.end, excludedUserIds)
+      alacarteSummary(todayBounds.start, todayBounds.end, excludedUserIds),
+      couponSummary(queryStart, queryEnd, excludedUserIds)
     ]);
 
     res.json({
@@ -419,6 +440,7 @@ const getFinanceDashboard = async (req, res) => {
       carbBreakdown,
       todaySales,
       alacarte: { ...alacarte, today: alacarteToday },
+      coupons,
       expenseCategoryBreakdown,
       expenseCategoryTrend,
       paymentMethodBreakdown,

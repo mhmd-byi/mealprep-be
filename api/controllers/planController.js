@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Plan = require('../models/planModel');
 const Subscription = require('../models/subscriptionModel');
+const Coupon = require('../models/couponModel');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { DEFAULT_PLANS, shapePlan, loadAllPlans, backfillPricePerMeal } = require('../utils/planCatalog');
 const { logCreated, logDeleted, logUpdated, logActiveChange, logSetup } = require('../utils/catalogLog');
@@ -167,6 +168,7 @@ const updatePlan = async (req, res) => {
 
     if (next.name !== oldName) {
       await Subscription.updateMany({ plan: oldName }, { $set: { plan: next.name } }, { timestamps: false });
+      await Coupon.updateMany({ planNames: oldName }, { $set: { 'planNames.$': next.name } });
     }
 
     res.json(shapePlan(plan.toObject()));
@@ -206,6 +208,7 @@ const deletePlan = async (req, res) => {
     }
 
     await plan.deleteOne();
+    await Coupon.updateMany({ planNames: plan.name }, { $pull: { planNames: plan.name } });
     await logDeleted(admin, 'plan', plan);
     res.json({ message: 'Plan deleted.' });
   } catch (error) {

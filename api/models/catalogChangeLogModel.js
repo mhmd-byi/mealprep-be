@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
 
-const MODULES = ['plan', 'product', 'category', 'slots', 'carb-type'];
+const MODULES = ['plan', 'product', 'category', 'slots', 'carb-type', 'coupon'];
 const ACTIONS = ['created', 'updated', 'deleted', 'activated', 'deactivated', 'setup'];
 const KINDS = ['text', 'money', 'number', 'list', 'flag', 'range', 'images'];
 

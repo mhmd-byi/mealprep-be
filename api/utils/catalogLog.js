@@ -1,4 +1,5 @@
 const CatalogChangeLog = require('../models/catalogChangeLogModel');
+const couponRules = require('./couponRules');
 
 const MACROS = [
   ['protein', 'Protein'],
@@ -63,6 +64,25 @@ const SPECS = {
     { field: 'websiteName', label: 'Website name' },
     { field: 'websiteBlurb', label: 'Description' },
     { field: 'showOnWebsite', label: 'Show on website', kind: 'flag' }
+  ],
+  coupon: [
+    { field: 'code', label: 'Code' },
+    { field: 'title', label: 'Description' },
+    { field: 'discount', label: 'Discount', price: true, read: (doc) => (doc ? couponRules.discountLabel(doc) : null) },
+    { field: 'minOrder', label: 'Minimum order', kind: 'money', price: true },
+    { field: 'scope', label: 'Works on', read: (doc) => (doc ? couponRules.scopeLabel(doc) : null) },
+    { field: 'audience', label: 'Who can use it', read: (doc) => (doc ? couponRules.AUDIENCE_LABELS[doc.audience] : null) },
+    {
+      field: 'customers',
+      label: 'Selected customers',
+      kind: 'number',
+      read: (doc) => (doc && doc.audience === 'selected' ? (doc.customerIds || []).length : null)
+    },
+    { field: 'totalLimit', label: 'Total uses', kind: 'number' },
+    { field: 'perCustomerLimit', label: 'Uses per customer', kind: 'number' },
+    { field: 'validity', label: 'Valid', read: (doc) => (doc ? couponRules.validityLabel(doc) : null) },
+    { field: 'showInOffers', label: 'Shown in available offers', kind: 'flag' },
+    { field: 'isActive', label: 'Active', kind: 'flag' }
   ]
 };
 
@@ -70,8 +90,11 @@ const SNAPSHOT_FIELDS = {
   plan: ['name', 'price', 'meals', 'period', 'description', 'isActive'],
   product: ['name', 'price', 'compareAtPrice', 'dietType', 'category', 'isActive', 'stock'],
   category: ['name', 'sortOrder'],
-  'carb-type': ['name', 'shortCode', 'isActive']
+  'carb-type': ['name', 'shortCode', 'isActive'],
+  coupon: ['code', 'discount', 'scope', 'audience', 'validity']
 };
+
+const nameOf = (item) => (item && (item.name || item.code)) || '';
 
 const readField = (spec, doc) => {
   const value = spec.read ? spec.read(doc) : doc ? doc[spec.field] : null;
@@ -128,7 +151,7 @@ const logCreated = (admin, module, doc) => {
     module,
     action: 'created',
     itemId: item._id,
-    itemName: item.name,
+    itemName: nameOf(item),
     priceChanged: SPECS[module].some((spec) => spec.price),
     snapshot: snapshotOf(module, item)
   });
@@ -141,7 +164,7 @@ const logDeleted = (admin, module, doc) => {
     module,
     action: 'deleted',
     itemId: item._id,
-    itemName: item.name,
+    itemName: nameOf(item),
     priceChanged: false,
     snapshot: snapshotOf(module, item)
   });
@@ -157,7 +180,7 @@ const logUpdated = (admin, module, before, after) => {
     module,
     action: 'updated',
     itemId: next._id,
-    itemName: next.name,
+    itemName: nameOf(next),
     priceChanged: hasPriceChange(module, changes),
     changes
   });
@@ -172,7 +195,7 @@ const logActiveChange = (admin, module, before, after) => {
     module,
     action: next.isActive ? 'activated' : 'deactivated',
     itemId: next._id,
-    itemName: next.name,
+    itemName: nameOf(next),
     changes: [{ field: 'isActive', label: module === 'product' ? 'Visible to customers' : 'Available to customers', kind: 'flag', before: Boolean(previous.isActive), after: Boolean(next.isActive) }]
   });
 };

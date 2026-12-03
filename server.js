@@ -39,6 +39,7 @@ const planRoutes = require('./api/routes/planRoutes');
 const catalogLogRoutes = require('./api/routes/catalogLogRoutes');
 const carbTypeRoutes = require('./api/routes/carbTypeRoutes');
 const contactMessageRoutes = require('./api/routes/contactMessageRoutes');
+const couponRoutes = require('./api/routes/couponRoutes');
 
 const corsOptions = {
   origin: '*', // Adjust this to match the domain you want to allow
@@ -109,6 +110,7 @@ planRoutes.planRoutes(app);
 catalogLogRoutes.catalogLogRoutes(app);
 carbTypeRoutes.carbTypeRoutes(app);
 contactMessageRoutes.contactMessageRoutes(app);
+couponRoutes.couponRoutes(app);
 
 app.listen(port, () => {
   console.log('Node.js + MongoDB RESTful API server started on: ' + port);

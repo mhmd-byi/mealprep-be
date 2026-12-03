@@ -36,7 +36,7 @@ const resolveRange = (startDate, endDate) => {
 
 const istDayKey = (timestamp) => DateTime.fromJSDate(new Date(timestamp)).setZone(IST_ZONE).toFormat('yyyy-LL-dd');
 
-const emptyTotals = () => ({ orders: 0, items: 0, subtotal: 0, deliveryFee: 0, total: 0 });
+const emptyTotals = () => ({ orders: 0, items: 0, subtotal: 0, deliveryFee: 0, discount: 0, total: 0 });
 
 const emptyDay = (date) => ({ date, ...emptyTotals() });
 
@@ -58,6 +58,7 @@ const buildDailySales = (orders, startKey, endKey) => {
       row.items += items;
       row.subtotal += order.subtotal || 0;
       row.deliveryFee += order.deliveryFee || 0;
+      row.discount += order.discount || 0;
       row.total += order.total || 0;
     });
   });
@@ -66,6 +67,7 @@ const buildDailySales = (orders, startKey, endKey) => {
     ...row,
     subtotal: roundMoney(row.subtotal),
     deliveryFee: roundMoney(row.deliveryFee),
+    discount: roundMoney(row.discount),
     total: roundMoney(row.total)
   });
 

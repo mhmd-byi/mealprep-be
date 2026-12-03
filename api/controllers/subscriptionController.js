@@ -31,6 +31,14 @@ const AlacarteOrder = require('../models/alacarteOrderModel');
 const { markPaid: markAlacarteOrderPaid } = require('../utils/alacarteService');
 const { LUNCH_DINNER_VALUES, loadAllPlans, findPlanByName, quotePlan, pricePerMealOfPlan } = require('../utils/planCatalog');
 const { findCarbType } = require('../utils/carbTypeCatalog');
+const { evaluateCoupon, reserveCoupon, markCouponUsed } = require('../utils/couponService');
+
+const couponFieldsFromNotes = (notes = {}) => {
+  const couponDiscount = Number(notes.couponDiscount);
+  if (!notes.couponCode || !Number.isFinite(couponDiscount) || couponDiscount <= 0) return {};
+  const listPrice = Number(notes.listPrice);
+  return { couponCode: String(notes.couponCode), couponDiscount, listPrice: Number.isFinite(listPrice) ? listPrice : null };
+};
 
 // Admin/staff accounts sometimes carry their own test subscription — never
 // notify those, only real customers.
@@ -1039,7 +1047,16 @@ const getUserForMealDelivery = async (req, res) => {
 
 const createRazorpayOrder = async (req, res) => {
   try {
-    const { plan: requestedPlan, userId, carbType, mealType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences } = req.body;
+    const { plan: requestedPlan, userId, carbType, mealType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences, couponCode } = req.body;
+
+    let buyer = null;
+    if (couponCode) {
+      buyer = await requireAuth(req, res);
+      if (!buyer) return;
+      if (String(buyer._id) !== String(userId)) {
+        return res.status(403).json({ message: 'You can only use a coupon on your own purchase.' });
+      }
+    }
 
     const plan = await findPlanByName(requestedPlan, { activeOnly: true });
     if (!plan) {
@@ -1055,8 +1072,16 @@ const createRazorpayOrder = async (req, res) => {
     const { price, meals } = quotePlan(plan, lunchDinner);
     const taste = await cleanTastePreferences({ spiceLevel, flavourPreferences });
 
+    let applied = null;
+    if (buyer) {
+      applied = await evaluateCoupon({ user: buyer, code: couponCode, kind: 'plan', planName: plan.name, amount: price });
+      if (applied.error) return res.status(400).json({ message: applied.error, code: 'COUPON_INVALID' });
+    }
+    const discount = applied ? applied.discount : 0;
+    const payable = Math.round((price - discount) * 100) / 100;
+
     const options = {
-      amount: Math.round(price * 100),
+      amount: Math.round(payable * 100),
       currency: 'INR',
       receipt: `order_${Date.now()}`,
       notes: {
@@ -1070,15 +1095,33 @@ const createRazorpayOrder = async (req, res) => {
         allergy,
         spiceLevel: taste.spiceLevel,
         flavourPreferences: taste.flavourPreferences.join(',').slice(0, 255),
+        ...(applied ? { couponCode: applied.coupon.code, couponDiscount: discount, listPrice: price } : {})
       }
     };
 
     const order = await razorpay.orders.create(options);
+    if (applied) {
+      const reserved = await reserveCoupon({
+        coupon: applied.coupon,
+        user: buyer,
+        kind: 'plan',
+        itemLabel: plan.name,
+        listPrice: price,
+        discount,
+        paid: payable,
+        razorpayOrderId: order.id,
+        newCustomer: applied.newCustomer
+      });
+      if (reserved.error) return res.status(400).json({ message: reserved.error, code: 'COUPON_INVALID' });
+    }
     res.json({
       orderId: order.id,
       amount: order.amount,
       currency: order.currency,
-      keyId: process.env.RAZORPAY_KEY_ID
+      keyId: process.env.RAZORPAY_KEY_ID,
+      listPrice: price,
+      discount,
+      couponCode: applied ? applied.coupon.code : ''
     });
   } catch (error) {
     console.error('Error creating Razorpay order:', error);
@@ -1177,10 +1220,12 @@ const verifyPayment = async (req, res) => {
       orderId: razorpay_order_id,
       allergy: allergy || '',
       ...(await cleanTastePreferences({ spiceLevel, flavourPreferences })),
+      ...couponFieldsFromNotes(paidNotes),
       status: newStatus
     });
 
     const savedSubscription = await subscription.save();
+    await markCouponUsed(razorpay_order_id, { refId: savedSubscription._id, paymentId: razorpay_payment_id });
     console.log(`Subscription saved as '${newStatus}' for order:`, razorpay_order_id);
     notifyPurchase(userId, plan, mealCount, savedSubscription.subscriptionStartDate);
     await logSubscriptionActivity(savedSubscription);
@@ -1377,10 +1422,12 @@ const handleRazorpayWebhook = async (req, res) => {
         orderId,
         allergy: allergy || '',
         ...(await cleanTastePreferences({ spiceLevel, flavourPreferences })),
+        ...couponFieldsFromNotes(notes),
         status: newStatus
       });
 
       await subscription.save();
+      await markCouponUsed(orderId, { refId: subscription._id, paymentId: payment.id });
       console.log(`Webhook: saved subscription as '${newStatus}' for user ${userId}, order ${orderId}`);
       notifyPurchase(userId, plan, mealCount, subscription.subscriptionStartDate);
       await logSubscriptionActivity(subscription);
