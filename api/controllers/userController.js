@@ -16,6 +16,7 @@ const {
   pickSubmittedProfileFields,
   cleanProfileFields
 } = require('../utils/profileFields');
+const { cleanMapsUrl } = require('../utils/mapsUrl');
 const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
 require('dotenv').config();
@@ -33,6 +34,7 @@ const SELF_EDITABLE_FIELDS = [
   'firstName',
   'lastName',
   'postalAddress',
+  'mapsUrl',
   'password',
   'profileImageUrl',
   'age',
@@ -111,9 +113,14 @@ const createUser = async function (req, res) {
     if (profile.error) {
       throw new ApiError(profile.error, 400);
     }
+    const maps = cleanMapsUrl(req.body.mapsUrl);
+    if (maps.error) {
+      throw new ApiError(maps.error, 400);
+    }
     const newUser = new User({
       ...req.body,
       ...profile.value,
+      mapsUrl: maps.value,
       role: 'user'
     });
     newUser.save(async function (err, user) {
@@ -366,6 +373,14 @@ const updateUser = async function (req, res) {
   }
 
   updateData = Object.fromEntries(Object.entries(updateData).filter(([_, v]) => v != null && v !== ''));
+
+  if ('mapsUrl' in req.body) {
+    const maps = cleanMapsUrl(req.body.mapsUrl);
+    if (maps.error) {
+      return res.status(400).send({ message: maps.error });
+    }
+    updateData.mapsUrl = maps.value;
+  }
 
   try {
     if (PROFILE_FIELD_KEYS.some((key) => key in req.body)) {

@@ -42,6 +42,10 @@ const userSchema = new Schema({
     type: String,
     required: 'Kindly enter your postal address'
   },
+  mapsUrl: {
+    type: String,
+    default: ''
+  },
   profileImageUrl: {
     type: String
   },

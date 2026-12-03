@@ -579,7 +579,7 @@ const getDeliveredMeals = async (req, res) => {
     const userIds = [...new Set(deliveredMeals.map((m) => m.userId.toString()))];
     const subscriptionIds = [...new Set(deliveredMeals.map((m) => m.subscriptionId.toString()))];
     const [users, subscriptions, prefRows, earliestSubs] = await Promise.all([
-      User.find({ _id: { $in: userIds } }, 'firstName lastName email mobile postalAddress role').exec(),
+      User.find({ _id: { $in: userIds } }, 'firstName lastName email mobile postalAddress mapsUrl role').exec(),
       Subscription.find({ _id: { $in: subscriptionIds } }, 'userId mealType carbType plan createdAt').exec(),
       MealDietaryPreference.find({ userId: { $in: userIds }, date: parseCalendarDate(date) }).exec(),
       // "New customer" for the delivery label — is this the earliest
@@ -617,6 +617,7 @@ const getDeliveredMeals = async (req, res) => {
         name: user ? `${user.firstName} ${user.lastName}` : 'Unknown User',
         mobile: user?.mobile || '',
         address: user?.postalAddress || '',
+        mapsUrl: user?.mapsUrl || '',
         dietaryType: resolveDietaryType(meal, sub),
         carbType: sub?.carbType || '',
         plan: sub?.plan || '',
@@ -973,7 +974,7 @@ const getUserForMealDelivery = async (req, res) => {
     };
 
     const usersWithMeals = await Subscription.find(query)
-      .populate('userId', 'firstName lastName email mobile postalAddress role')
+      .populate('userId', 'firstName lastName email mobile postalAddress mapsUrl role')
       .exec();
 
     // Filter out admin accounts and the known test customer account
@@ -1010,6 +1011,7 @@ const getUserForMealDelivery = async (req, res) => {
       name: `${subscription.userId.firstName} ${subscription.userId.lastName}`,
       email: subscription.userId.email,
       address: subscription.userId.postalAddress,
+      mapsUrl: subscription.userId.mapsUrl || '',
       mobile: subscription.userId.mobile,
       mealType: subscription.mealType || '',
       dietaryPreference: subscription.mealType === 'both'
