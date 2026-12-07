@@ -7,6 +7,7 @@ const { getUserByMobileNumber } = require('./userController');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { isExcludedUser } = require('../utils/excludedAccounts');
 const { loadAlacarteActivity } = require('../utils/alacarteActivity');
+const { aisensyErrorText } = require('../utils/sendWhatsApp');
 require('dotenv').config();
 
 const createActivity = async (req, res) => {
@@ -192,8 +193,9 @@ const sendMessageAiSensy = async (req, res) => {
 
     res.json(response.data);
   } catch (error) {
-    console.error('Message sending failed:', error);
-    res.status(500).json({ message: 'Failed to send message', details: error.message });
+    const reason = aisensyErrorText(error);
+    console.error(`OTP WhatsApp send failed (campaign "mobile_number_authentication"): ${reason}`);
+    res.status(500).json({ message: 'Failed to send message', details: reason });
   }
 };
 

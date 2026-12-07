@@ -15,6 +15,7 @@ const {
   diffInCalendarDays
 } = require('../utils/dateUtils');
 const { projectExhaustionDate } = require('../utils/planProjection');
+const { aisensyErrorText } = require('../utils/sendWhatsApp');
 require('dotenv').config();
 
 const TIMEZONE = IST_ZONE;
@@ -170,7 +171,7 @@ async function checkAndSendExpirationReminders() {
             console.log(`Sent ${daysUntil}-day expiration WhatsApp message to ${sub.userId.mobile} for subscription ${sub._id}`);
           }
         } catch (error) {
-          console.error(`Failed to send ${daysUntil}-day WhatsApp reminder for subscription ${sub._id}:`, error.message);
+          console.error(`Failed to send ${daysUntil}-day WhatsApp reminder for subscription ${sub._id}: ${aisensyErrorText(error)}`);
         }
       }
     }

@@ -1,5 +1,12 @@
 const axios = require('axios');
 
+const aisensyErrorText = (error) => {
+  const response = error && error.response;
+  if (!response) return (error && error.message) || 'Unknown error';
+  const body = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
+  return `HTTP ${response.status}: ${String(body || '').slice(0, 500)}`;
+};
+
 // Shared AiSensy sender for every WhatsApp business notification in this
 // app (same account already used for mobile OTP and the plan-ending
 // reminder). WhatsApp only allows pre-approved templates — there's no
@@ -28,9 +35,9 @@ const sendWhatsAppMessage = async ({ campaignEnvVar, mobileNumber, customerName,
     });
     return true;
   } catch (error) {
-    console.error(`WhatsApp send failed for ${campaignEnvVar} (campaign "${campaignName}"):`, error.message);
+    console.error(`WhatsApp send failed for ${campaignEnvVar} (campaign "${campaignName}"): ${aisensyErrorText(error)}`);
     return false;
   }
 };
 
-module.exports = { sendWhatsAppMessage };
+module.exports = { sendWhatsAppMessage, aisensyErrorText };
