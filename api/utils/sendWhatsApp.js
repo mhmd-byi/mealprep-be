@@ -1,5 +1,12 @@
 const axios = require('axios');
 
+const toWhatsAppNumber = (mobile) => {
+  const digits = String(mobile || '').replace(/\D/g, '');
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+  return digits;
+};
+
 const aisensyErrorText = (error) => {
   const response = error && error.response;
   if (!response) return (error && error.message) || 'Unknown error';
@@ -28,7 +35,7 @@ const sendWhatsAppMessage = async ({ campaignEnvVar, mobileNumber, customerName,
       data: {
         apiKey: process.env.AISENSY_API_KEY,
         campaignName,
-        destination: mobileNumber,
+        destination: toWhatsAppNumber(mobileNumber),
         userName: customerName || 'User',
         templateParams
       }
@@ -40,4 +47,4 @@ const sendWhatsAppMessage = async ({ campaignEnvVar, mobileNumber, customerName,
   }
 };
 
-module.exports = { sendWhatsAppMessage, aisensyErrorText };
+module.exports = { sendWhatsAppMessage, aisensyErrorText, toWhatsAppNumber };

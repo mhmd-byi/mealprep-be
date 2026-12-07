@@ -7,7 +7,7 @@ const { getUserByMobileNumber } = require('./userController');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { isExcludedUser } = require('../utils/excludedAccounts');
 const { loadAlacarteActivity } = require('../utils/alacarteActivity');
-const { aisensyErrorText } = require('../utils/sendWhatsApp');
+const { aisensyErrorText, toWhatsAppNumber } = require('../utils/sendWhatsApp');
 require('dotenv').config();
 
 const createActivity = async (req, res) => {
@@ -170,7 +170,7 @@ const sendMessageAiSensy = async (req, res) => {
       data: {
         apiKey: process.env.AISENSY_API_KEY,
         campaignName: 'mobile_number_authentication',
-        destination: mobileNumber,
+        destination: toWhatsAppNumber(mobileNumber),
         userName: userName || "User",
         templateParams: [
           otp

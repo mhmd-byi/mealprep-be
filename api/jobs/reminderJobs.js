@@ -15,7 +15,7 @@ const {
   diffInCalendarDays
 } = require('../utils/dateUtils');
 const { projectExhaustionDate } = require('../utils/planProjection');
-const { aisensyErrorText } = require('../utils/sendWhatsApp');
+const { aisensyErrorText, toWhatsAppNumber } = require('../utils/sendWhatsApp');
 require('dotenv').config();
 
 const TIMEZONE = IST_ZONE;
@@ -50,7 +50,7 @@ const sendReminderWhatsApp = async (mobileNumber, customerName, templateParams) 
     data: {
       apiKey: process.env.AISENSY_API_KEY,
       campaignName,
-      destination: mobileNumber,
+      destination: toWhatsAppNumber(mobileNumber),
       userName: customerName || 'User',
       templateParams
     }
