@@ -17,6 +17,7 @@ const { sendAdminPurchaseAlert } = require('../utils/purchaseAlert');
 const { sendCustomerPlanEmail } = require('../utils/planEmails');
 const { findPlanByName, pricePerMealOfPlan } = require('../utils/planCatalog');
 const { findCarbType } = require('../utils/carbTypeCatalog');
+const { activateNextQueuedPlan } = require('../jobs/mealJobs');
 
 const VALID_LUNCH_DINNER = ['lunch', 'dinner', 'lunchAndDinner'];
 const VALID_MEAL_TYPES = ['veg', 'non-veg', 'both'];
@@ -334,7 +335,18 @@ const updateAdminSubscription = async (req, res) => {
       });
     }
 
-    res.json(sub);
+    let result = sub;
+    const isExhausted = sub.status === 'active' && MEAL_COUNT_FIELDS.every((field) => !sub[field]);
+    if (isExhausted) {
+      try {
+        await activateNextQueuedPlan();
+        result = (await Subscription.findById(sub._id)) || sub;
+      } catch (error) {
+        console.error('Error completing exhausted subscription:', error);
+      }
+    }
+
+    res.json(result);
   } catch (error) {
     console.error('Error updating admin subscription:', error);
     res.status(500).json({ message: 'Internal Server Error', error: error.message });
