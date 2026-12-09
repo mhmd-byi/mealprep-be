@@ -17,7 +17,7 @@ const { sendAdminPurchaseAlert } = require('../utils/purchaseAlert');
 const { sendCustomerPlanEmail } = require('../utils/planEmails');
 const { findPlanByName, pricePerMealOfPlan } = require('../utils/planCatalog');
 const { findCarbType } = require('../utils/carbTypeCatalog');
-const { activateNextQueuedPlan } = require('../jobs/mealJobs');
+const { activateNextQueuedPlan, promoteQueuedPlanFor } = require('../jobs/mealJobs');
 
 const VALID_LUNCH_DINNER = ['lunch', 'dinner', 'lunchAndDinner'];
 const VALID_MEAL_TYPES = ['veg', 'non-veg', 'both'];
@@ -284,6 +284,7 @@ const updateAdminSubscription = async (req, res) => {
       sub.totalMeals = Math.max(0, (sub.totalMeals || 0) + netDelta);
     }
 
+    let endedActivePlan = false;
     if (fieldUpdates.status !== undefined && fieldUpdates.status !== sub.status) {
       const wasActive = sub.status === 'active';
       const wasEnded = ['cancelled', 'completed'].includes(sub.status);
@@ -298,15 +299,12 @@ const updateAdminSubscription = async (req, res) => {
         sub.endedAtEstimated = false;
       }
 
-      // Moving an active plan to cancelled/completed: zero its meals so the
-      // next scheduled meal-exhaustion check promotes any queued plan for
-      // this user, reusing that exact tested activation path instead of
-      // duplicating it here.
       if (wasActive && ['cancelled', 'completed'].includes(sub.status)) {
         sub.lunchMeals = 0;
         sub.dinnerMeals = 0;
         sub.nextDayLunchMeals = 0;
         sub.nextDayDinnerMeals = 0;
+        endedActivePlan = true;
       }
     }
 
@@ -333,6 +331,14 @@ const updateAdminSubscription = async (req, res) => {
         description: `Meal count updated: ${mealChangeSummaries.join(', ')}`,
         category: 'meal_count'
       });
+    }
+
+    if (endedActivePlan) {
+      try {
+        await promoteQueuedPlanFor(sub);
+      } catch (error) {
+        console.error('Error activating the queued plan after ending a subscription:', error);
+      }
     }
 
     let result = sub;

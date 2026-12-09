@@ -186,6 +186,84 @@ async function subtractMealBalance(mealType) {
   }
 }
 
+async function promoteQueuedPlanFor(sub) {
+  const currentTimeInMinutes = currentISTMinutesSinceMidnight();
+  const activationDate = todayCalendarDateUTC();
+
+  // Find the oldest queued plan for this user
+  const queuedSub = await Subscription.findOne({ userId: sub.userId, status: 'queued' }).sort({ createdAt: 1, _id: 1 });
+  if (!queuedSub) {
+    console.log(`No queued subscription found for user ${sub.userId}`);
+    return false;
+  }
+
+  // A user can have more than one active subscription at once (e.g. a
+  // lunch-only plan and a separately-purchased dinner-only plan running
+  // in parallel). The plan that just ended isn't the only one
+  // that might still be active — if the queued plan would overlap one of
+  // THOSE, activating it now would double-book that meal type. Leave it
+  // queued; it'll be reconsidered the next time a subscription exhausts.
+  const otherActiveSubs = await Subscription.find({
+    userId: sub.userId,
+    status: 'active',
+    _id: { $ne: sub._id }
+  });
+  const queuedCoverage = getMealCoverage(queuedSub);
+  const overlapsOtherActive = otherActiveSubs.some((otherSub) => {
+    const otherCoverage = getMealCoverage(otherSub);
+    return (queuedCoverage.lunch && otherCoverage.lunch) || (queuedCoverage.dinner && otherCoverage.dinner);
+  });
+  if (overlapsOtherActive) {
+    console.log(`Queued subscription ${queuedSub._id} still overlaps another active subscription for user ${sub.userId} — leaving it queued.`);
+    return false;
+  }
+
+  // Re-distribute meal counts based on lunchDinner preference and current real time
+  // mealStartDate stored in queuedSub is the intended date; since it's activating NOW,
+  // use today's date as the effective start
+  const totalMeals = queuedSub.totalMeals || 0;
+  // Detect lunchDinner preference from stored raw counts
+  let lunchDinner = 'both';
+  const rawLunch = queuedSub.lunchMeals || 0;
+  const rawDinner = queuedSub.dinnerMeals || 0;
+  if (rawLunch > 0 && rawDinner === 0) lunchDinner = 'lunch';
+  else if (rawDinner > 0 && rawLunch === 0) lunchDinner = 'dinner';
+
+  // Determine meal split
+  let lunchMeals = rawLunch;
+  let dinnerMeals = rawDinner;
+  let nextDayLunchMeals = 0;
+  let nextDayDinnerMeals = 0;
+
+  const lunchTimePassed = currentTimeInMinutes > LUNCH_CUTOFF_MINUTES;
+  const dinnerTimePassed = currentTimeInMinutes > DINNER_CUTOFF_MINUTES;
+
+  // If lunch delivery has already happened today, move lunch to nextDay
+  if (lunchTimePassed && lunchMeals > 0) {
+    nextDayLunchMeals = lunchMeals;
+    lunchMeals = 0;
+    console.log(`Activation after 10:30 AM — moving ${nextDayLunchMeals} lunch meals to nextDay for user ${sub.userId}`);
+  }
+  // If dinner delivery has already happened today, move dinner to nextDay
+  if (dinnerTimePassed && dinnerMeals > 0) {
+    nextDayDinnerMeals = dinnerMeals;
+    dinnerMeals = 0;
+    console.log(`Activation after 4:00 PM — moving ${nextDayDinnerMeals} dinner meals to nextDay for user ${sub.userId}`);
+  }
+
+  await Subscription.findByIdAndUpdate(queuedSub._id, {
+    status: 'active',
+    subscriptionStartDate: activationDate,
+    lunchMeals,
+    dinnerMeals,
+    nextDayLunchMeals,
+    nextDayDinnerMeals
+  });
+
+  console.log(`Activated queued subscription ${queuedSub._id} (plan: ${queuedSub.plan}) for user ${sub.userId}`);
+  return true;
+}
+
 /**
  * After each meal deduction cycle, check if any active subscription has reached 0 meals.
  * If so, mark it 'completed' and activate the oldest queued plan for that user.
@@ -209,86 +287,12 @@ async function activateNextQueuedPlan() {
       return;
     }
 
-    // Get current time in IST for meal adjustment
-    const currentTimeInMinutes = currentISTMinutesSinceMidnight();
-    const activationDate = todayCalendarDateUTC();
-
     for (const sub of exhausted) {
       // Mark the exhausted plan as completed
       await Subscription.findByIdAndUpdate(sub._id, { status: 'completed', endedAt: new Date(), endedAtEstimated: false });
       console.log(`Marked subscription ${sub._id} as 'completed' for user ${sub.userId}`);
 
-      // Find the oldest queued plan for this user
-      const queuedSub = await Subscription.findOne({ userId: sub.userId, status: 'queued' }).sort({ createdAt: 1, _id: 1 });
-      if (!queuedSub) {
-        console.log(`No queued subscription found for user ${sub.userId}`);
-        continue;
-      }
-
-      // A user can have more than one active subscription at once (e.g. a
-      // lunch-only plan and a separately-purchased dinner-only plan running
-      // in parallel). The plan we just completed above isn't the only one
-      // that might still be active — if the queued plan would overlap one of
-      // THOSE, activating it now would double-book that meal type. Leave it
-      // queued; it'll be reconsidered the next time a subscription exhausts.
-      const otherActiveSubs = await Subscription.find({
-        userId: sub.userId,
-        status: 'active',
-        _id: { $ne: sub._id }
-      });
-      const queuedCoverage = getMealCoverage(queuedSub);
-      const overlapsOtherActive = otherActiveSubs.some((otherSub) => {
-        const otherCoverage = getMealCoverage(otherSub);
-        return (queuedCoverage.lunch && otherCoverage.lunch) || (queuedCoverage.dinner && otherCoverage.dinner);
-      });
-      if (overlapsOtherActive) {
-        console.log(`Queued subscription ${queuedSub._id} still overlaps another active subscription for user ${sub.userId} — leaving it queued.`);
-        continue;
-      }
-
-      // Re-distribute meal counts based on lunchDinner preference and current real time
-      // mealStartDate stored in queuedSub is the intended date; since it's activating NOW,
-      // use today's date as the effective start
-      const totalMeals = queuedSub.totalMeals || 0;
-      // Detect lunchDinner preference from stored raw counts
-      let lunchDinner = 'both';
-      const rawLunch = queuedSub.lunchMeals || 0;
-      const rawDinner = queuedSub.dinnerMeals || 0;
-      if (rawLunch > 0 && rawDinner === 0) lunchDinner = 'lunch';
-      else if (rawDinner > 0 && rawLunch === 0) lunchDinner = 'dinner';
-
-      // Determine meal split
-      let lunchMeals = rawLunch;
-      let dinnerMeals = rawDinner;
-      let nextDayLunchMeals = 0;
-      let nextDayDinnerMeals = 0;
-
-      const lunchTimePassed = currentTimeInMinutes > LUNCH_CUTOFF_MINUTES;
-      const dinnerTimePassed = currentTimeInMinutes > DINNER_CUTOFF_MINUTES;
-
-      // If lunch delivery has already happened today, move lunch to nextDay
-      if (lunchTimePassed && lunchMeals > 0) {
-        nextDayLunchMeals = lunchMeals;
-        lunchMeals = 0;
-        console.log(`Activation after 10:30 AM — moving ${nextDayLunchMeals} lunch meals to nextDay for user ${sub.userId}`);
-      }
-      // If dinner delivery has already happened today, move dinner to nextDay
-      if (dinnerTimePassed && dinnerMeals > 0) {
-        nextDayDinnerMeals = dinnerMeals;
-        dinnerMeals = 0;
-        console.log(`Activation after 4:00 PM — moving ${nextDayDinnerMeals} dinner meals to nextDay for user ${sub.userId}`);
-      }
-
-      await Subscription.findByIdAndUpdate(queuedSub._id, {
-        status: 'active',
-        subscriptionStartDate: activationDate,
-        lunchMeals,
-        dinnerMeals,
-        nextDayLunchMeals,
-        nextDayDinnerMeals
-      });
-
-      console.log(`Activated queued subscription ${queuedSub._id} (plan: ${queuedSub.plan}) for user ${sub.userId}`);
+      await promoteQueuedPlanFor(sub);
     }
   } catch (error) {
     console.error('Error activating queued plans:', error);
@@ -393,6 +397,7 @@ cron.schedule('45 16 * * 1-6', async () => {
 module.exports = {
   subtractMealBalance,
   activateNextQueuedPlan,
+  promoteQueuedPlanFor,
   transferNextDayMeals,
   isHoliday
 };
