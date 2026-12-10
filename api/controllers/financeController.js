@@ -1,6 +1,7 @@
 const { DateTime } = require('luxon');
 const Razorpay = require('razorpay');
 const Subscription = require('../models/subscriptionModel');
+const SubscriptionAuditLog = require('../models/subscriptionAuditLogModel');
 const Expense = require('../models/expenseModel');
 const ExpenseCategory = require('../models/expenseCategoryModel');
 const MealDelivery = require('../models/mealDeliveryModel');
@@ -9,6 +10,7 @@ const CouponRedemption = require('../models/couponRedemptionModel');
 const User = require('../models/userModel');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { getExcludedUserIds } = require('../utils/excludedAccounts');
+const { buildRevenueChanges } = require('../utils/revenueChanges');
 const { refreshPricing, pricePerMealFor, hasRealPayment, computeNetRevenue } = require('../utils/planPricing');
 const {
   IST_ZONE,
@@ -699,4 +701,25 @@ const getRecentTransactions = async (req, res) => {
   }
 };
 
-module.exports = { getFinanceDashboard, getDailySales, getRazorpayTransactions, getRecentTransactions };
+const getRevenueChanges = async (req, res) => {
+  try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    await refreshPricing();
+
+    const excludedUserIds = await getExcludedUserIds();
+    const [subscriptions, logs] = await Promise.all([
+      Subscription.find({ userId: { $nin: excludedUserIds } }).lean(),
+      SubscriptionAuditLog.find({ action: 'update' }).lean()
+    ]);
+    const userIds = [...logs.map((log) => log.userId), ...subscriptions.filter((sub) => sub.refundId).map((sub) => sub.userId)];
+    const customers = await User.find({ _id: { $in: userIds } }, 'firstName lastName').lean();
+
+    res.json({ months: buildRevenueChanges({ subscriptions, logs, customers }) });
+  } catch (error) {
+    console.error('Error fetching revenue changes:', error);
+    res.status(500).json({ message: 'Internal Server Error', error: error.message });
+  }
+};
+
+module.exports = { getFinanceDashboard, getDailySales, getRazorpayTransactions, getRecentTransactions, getRevenueChanges };
