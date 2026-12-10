@@ -2,13 +2,15 @@ const { DateTime } = require('luxon');
 const AlacarteOrder = require('../models/alacarteOrderModel');
 
 const EVENT_STATUSES = ['placed', 'confirmed', 'out_for_delivery', 'delivered'];
-const STATUS_TEXT = { confirmed: 'confirmed', out_for_delivery: 'out for delivery', delivered: 'delivered' };
+const STATUS_TEXT = { confirmed: 'Confirmed', out_for_delivery: 'Out for delivery', delivered: 'Delivered' };
+
+const itemNames = (order) =>
+  (order.items || []).map((item) => (item.quantity > 1 ? `${item.name} × ${item.quantity}` : item.name)).join(', ');
 
 const describeEvent = (order, status) => {
-  if (status !== 'placed') return `Order ${order.orderNumber} ${STATUS_TEXT[status]}`;
-  const count = (order.items || []).reduce((sum, item) => sum + item.quantity, 0);
+  if (status !== 'placed') return `${STATUS_TEXT[status]}: ${itemNames(order)}`;
   const deliverOn = DateTime.fromJSDate(order.deliveryDate, { zone: 'utc' }).toFormat('d LLL');
-  return `New order ${order.orderNumber}: ${count} ${count === 1 ? 'item' : 'items'}, ₹${order.total}, delivery ${deliverOn}`;
+  return `New order: ${itemNames(order)} · ₹${order.total}, delivery ${deliverOn}`;
 };
 
 const loadAlacarteActivity = async (since, limit) => {
