@@ -17,6 +17,9 @@ const createActivity = async (req, res) => {
     if (category === 'subscription') {
       return res.status(200).json({ message: 'Subscription activity is recorded automatically when the plan is created.' });
     }
+    if (category === 'account') {
+      return res.status(200).json({ message: 'Account activity is recorded automatically when the account is created.' });
+    }
 
     if (!userId || !date || !description) {
       return res.status(400).json({ message: 'Missing required fields' });

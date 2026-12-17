@@ -19,6 +19,7 @@ const {
 const { cleanMapsUrl } = require('../utils/mapsUrl');
 const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
+const { logAccountCreated } = require('../utils/accountActivity');
 require('dotenv').config();
 
 const HIDDEN_USER_FIELDS = '-password -confirmPassword -resetPasswordToken -resetPasswordExpires -resetLink';
@@ -134,6 +135,7 @@ const createUser = async function (req, res) {
       }
       const tokens = await generateAuthTokens(user, { longSession: isMobileClient(req) });
       const userData = { user, tokens };
+      await logAccountCreated(user._id);
       sendWhatsAppMessage({
         campaignEnvVar: 'AISENSY_WELCOME_CAMPAIGN',
         mobileNumber: user.mobile,
