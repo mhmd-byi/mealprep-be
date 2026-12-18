@@ -22,7 +22,18 @@ const describeTastePreferences = ({ spiceLevel, flavourPreferences }) => {
   return `Spice: ${spiceLevel || 'not set'}; Flavours: ${flavours}`;
 };
 
+const sameTastePreferences = (a, b) => {
+  const left = [...(a.flavourPreferences || [])].sort();
+  const right = [...(b.flavourPreferences || [])].sort();
+  return (
+    (a.spiceLevel || '') === (b.spiceLevel || '') &&
+    left.length === right.length &&
+    left.every((label, index) => label === right[index])
+  );
+};
+
 module.exports = {
   cleanTastePreferences,
-  describeTastePreferences
+  describeTastePreferences,
+  sameTastePreferences
 };

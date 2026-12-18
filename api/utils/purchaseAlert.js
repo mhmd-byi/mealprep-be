@@ -36,7 +36,7 @@ const sendAdminPurchaseAlert = async (subscription, lunchDinner, isQueued, { man
         `Carb Type: ${subscription.carbType}\n` +
         `Preference: ${LUNCH_DINNER_LABELS[lunchDinner] || lunchDinner}\n` +
         `Start Date: ${calendarDateKey(subscription.subscriptionStartDate)}\n` +
-        `Allergy Info: ${subscription.allergy || 'None'}\n` +
+        `Allergies / Note: ${subscription.allergy || 'None'}\n` +
         `Taste Preference: ${describeTastePreferences({
           spiceLevel: subscription.spiceLevel || '',
           flavourPreferences: subscription.flavourPreferences || []

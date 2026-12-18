@@ -23,7 +23,7 @@ const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { sendWhatsAppMessage } = require('../utils/sendWhatsApp');
 const { getExcludedUserIds, isExcludedUser } = require('../utils/excludedAccounts');
-const { cleanTastePreferences, describeTastePreferences } = require('../utils/tastePreferences');
+const { cleanTastePreferences, describeTastePreferences, sameTastePreferences } = require('../utils/tastePreferences');
 const { logSubscriptionActivity } = require('../utils/subscriptionActivity');
 const { sendAdminPurchaseAlert } = require('../utils/purchaseAlert');
 const { sendCustomerPlanEmail } = require('../utils/planEmails');
@@ -66,6 +66,7 @@ const razorpay = new Razorpay({
 // function below that gates on "before 10:30 AM" / "before 4:00 PM".
 const LUNCH_CUTOFF_MINUTES = 10.5 * 60; // 10:30 AM
 const DINNER_CUTOFF_MINUTES = 16 * 60; // 4:00 PM
+const MAX_ALLERGY_LENGTH = 500;
 
 // Helper function to adjust meal counts based on current time and subscription start date
 const adjustMealCountsForTime = (meals, lunchDinner = 'both', subscriptionStartDate = null) => {
@@ -1542,18 +1543,43 @@ const updateTastePreference = async (req, res) => {
     }
 
     const taste = await cleanTastePreferences(req.body);
+
+    let allergy = sub.allergy || '';
+    if (req.body.allergy !== undefined) {
+      if (typeof req.body.allergy !== 'string') {
+        return res.status(400).json({ message: 'Allergies / Note must be text.' });
+      }
+      allergy = req.body.allergy.trim();
+      if (allergy.length > MAX_ALLERGY_LENGTH) {
+        return res.status(400).json({ message: `Allergies / Note can be at most ${MAX_ALLERGY_LENGTH} characters.` });
+      }
+    }
+    const allergyChanged = allergy !== (sub.allergy || '');
+    const tasteChanged = !sameTastePreferences(sub, taste);
+
     sub.spiceLevel = taste.spiceLevel;
     sub.flavourPreferences = taste.flavourPreferences;
+    sub.allergy = allergy;
     await sub.save();
 
-    await Activity.create({
-      userId: sub.userId,
-      date: todayCalendarDateUTC(),
-      description: `Updated taste preference for ${sub.plan} — ${describeTastePreferences(taste)}`,
-      category: 'diet'
-    });
+    if (tasteChanged || !allergyChanged) {
+      await Activity.create({
+        userId: sub.userId,
+        date: todayCalendarDateUTC(),
+        description: `Updated taste preference for ${sub.plan} — ${describeTastePreferences(taste)}`,
+        category: 'diet'
+      });
+    }
+    if (allergyChanged) {
+      await Activity.create({
+        userId: sub.userId,
+        date: todayCalendarDateUTC(),
+        description: `Updated allergies / note for ${sub.plan} — ${allergy || 'cleared'}`,
+        category: 'diet'
+      });
+    }
 
-    res.json(taste);
+    res.json({ ...taste, allergy });
   } catch (error) {
     console.error('Error updating taste preference:', error);
     res.status(500).json({ message: 'Internal Server Error', error: error.message });
