@@ -16,7 +16,7 @@ const notificationSchema = new Schema(
     sentAt: { type: Date, default: null },
     errorMessage: { type: String, default: '' },
     createdBy: {
-      userId: { type: Schema.Types.ObjectId, ref: 'User' },
+      userId: { type: Schema.Types.ObjectId, ref: 'Users' },
       name: { type: String, default: '' }
     },
     stats: {

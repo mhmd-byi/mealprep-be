@@ -3,7 +3,7 @@ const Schema = mongoose.Schema;
 
 const userNotificationSchema = new Schema(
   {
-    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'Users', required: true },
     notificationId: { type: Schema.Types.ObjectId, ref: 'Notification', required: true, index: true },
     title: { type: String, required: true },
     body: { type: String, required: true },
