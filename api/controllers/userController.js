@@ -115,7 +115,7 @@ const checkAvailability = async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
     const mobile = typeof req.body?.mobile === 'string' ? req.body.mobile.trim() : '';
     const [emailUser, mobileUser] = await Promise.all([
-      email ? User.findOne({ email }).select('_id').lean() : null,
+      email ? User.findOne({ email }).collation({ locale: 'en', strength: 2 }).select('_id').lean() : null,
       mobile ? User.findOne({ mobile }).select('_id').lean() : null
     ]);
     res.json({ emailTaken: Boolean(emailUser), mobileTaken: Boolean(mobileUser) });
