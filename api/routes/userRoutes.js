@@ -6,6 +6,8 @@ const userRoutes = function(app) {
     .get(user.getAllUsers)
     .post(user.createUser);
 
+  app.route('/user/availability').post(user.checkAvailability);
+
   app.route('/user/login').post(user.getUserByEmailAndPassword);
   app.route('/user/login-with-otp').post(user.getUserByMobileNumberAndOtp);
   app.route('/user/all').get(user.getAllUsersWithMealCounts);

@@ -20,6 +20,7 @@ const { cleanMapsUrl } = require('../utils/mapsUrl');
 const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { logAccountCreated } = require('../utils/accountActivity');
+const { createRateLimiter, clientIp } = require('../utils/rateLimiter');
 require('dotenv').config();
 
 const HIDDEN_USER_FIELDS = '-password -confirmPassword -resetPasswordToken -resetPasswordExpires -resetLink';
@@ -103,6 +104,26 @@ class ApiError extends Error {
     Error.captureStackTrace(this, this.constructor);
   }
 }
+
+const availabilityLimiter = createRateLimiter({ max: 120, windowMs: 10 * 60 * 1000 });
+
+const checkAvailability = async (req, res) => {
+  try {
+    if (!availabilityLimiter.allow(clientIp(req))) {
+      return res.status(429).json({ message: 'Too many checks. Please try again in a few minutes.' });
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    const mobile = typeof req.body?.mobile === 'string' ? req.body.mobile.trim() : '';
+    const [emailUser, mobileUser] = await Promise.all([
+      email ? User.findOne({ email }).select('_id').lean() : null,
+      mobile ? User.findOne({ mobile }).select('_id').lean() : null
+    ]);
+    res.json({ emailTaken: Boolean(emailUser), mobileTaken: Boolean(mobileUser) });
+  } catch (error) {
+    console.error('Error checking availability:', error);
+    res.status(500).json({ message: 'Internal Server Error' });
+  }
+};
 
 // Create a new User API
 const createUser = async function (req, res) {
@@ -570,6 +591,7 @@ const getUserByMobileNumber = async (mobile) => {
 
 
 module.exports = {
+  checkAvailability,
   createUser,
   getAllUsers,
   getUserById,
