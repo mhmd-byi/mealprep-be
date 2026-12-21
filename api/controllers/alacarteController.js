@@ -185,33 +185,47 @@ const listAdminOrders = async (req, res) => {
 
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
-    const filter = {};
+    const baseFilter = {};
 
+    if (typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)) {
+      baseFilter.deliveryDate = parseCalendarDate(req.query.date);
+    }
+    if (req.query.attention === '1') baseFilter.needsAttention = true;
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 60) : '';
+    if (search) {
+      const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      baseFilter.$or = [{ orderNumber: pattern }, { customerName: pattern }, { mobile: pattern }];
+    }
+
+    const filter = { ...baseFilter };
     if (req.query.status === 'open') filter.status = { $in: OPEN_STATUSES };
     else if (req.query.status === 'unpaid') filter.status = { $in: UNPAID_STATUSES };
     else if (['placed', 'confirmed', 'out_for_delivery', 'delivered'].includes(req.query.status)) filter.status = req.query.status;
     else filter.status = { $nin: UNPAID_STATUSES };
 
-    if (typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)) {
-      filter.deliveryDate = parseCalendarDate(req.query.date);
-    }
-    if (req.query.attention === '1') filter.needsAttention = true;
-    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 60) : '';
-    if (search) {
-      const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      filter.$or = [{ orderNumber: pattern }, { customerName: pattern }, { mobile: pattern }];
-    }
-
-    const [orders, total, totals] = await Promise.all([
+    const [orders, total, totals, statusRows] = await Promise.all([
       AlacarteOrder.find(filter)
         .sort(req.query.status === 'unpaid' ? { createdAt: -1 } : { deliveryDate: 1, createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit),
       AlacarteOrder.countDocuments(filter),
-      AlacarteOrder.aggregate([{ $match: filter }, { $group: { _id: null, amount: { $sum: '$total' } } }])
+      AlacarteOrder.aggregate([{ $match: filter }, { $group: { _id: null, amount: { $sum: '$total' } } }]),
+      AlacarteOrder.aggregate([{ $match: baseFilter }, { $group: { _id: '$status', count: { $sum: 1 } } }])
     ]);
 
-    res.json({ orders: orders.map(shapeOrder), total, page, limit, amount: roundMoney(totals[0] ? totals[0].amount : 0) });
+    const byStatus = Object.fromEntries(statusRows.map((row) => [row._id, row.count]));
+    const countOf = (statuses) => statuses.reduce((sum, status) => sum + (byStatus[status] || 0), 0);
+    const counts = {
+      open: countOf(OPEN_STATUSES),
+      placed: countOf(['placed']),
+      confirmed: countOf(['confirmed']),
+      out_for_delivery: countOf(['out_for_delivery']),
+      delivered: countOf(['delivered']),
+      unpaid: countOf(UNPAID_STATUSES),
+      all: countOf(Object.keys(byStatus).filter((status) => !UNPAID_STATUSES.includes(status)))
+    };
+
+    res.json({ orders: orders.map(shapeOrder), total, page, limit, amount: roundMoney(totals[0] ? totals[0].amount : 0), counts });
   } catch (error) {
     serverError(res, 'listing à la carte orders', error);
   }
