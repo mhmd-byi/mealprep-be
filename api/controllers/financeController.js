@@ -595,6 +595,13 @@ const getRazorpayTransactions = async (req, res) => {
 
 const TRANSACTION_FEED_LIMIT = 10;
 
+const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
+
+const paymentNoteUserId = (payment) => {
+  const id = payment.notes && payment.notes.userId;
+  return typeof id === 'string' && OBJECT_ID_PATTERN.test(id) ? id : null;
+};
+
 const PAYMENT_STATUS_LABELS = {
   captured: 'Paid',
   authorized: 'Pending',
@@ -637,43 +644,50 @@ const getRecentTransactions = async (req, res) => {
     const subscriptionByOrderId = new Map(subscriptions.map((sub) => [sub.orderId, sub]));
     const alacarteByOrderId = new Map(alacarteOrders.map((order) => [order.razorpayOrderId, order]));
 
-    const customers = await User.find(
-      { _id: { $in: [...subscriptions, ...cashSubs, ...alacarteOrders].map((owner) => owner.userId) } },
-      'firstName lastName'
-    ).lean();
+    const ownerIds = [
+      ...subscriptions.map((sub) => sub.userId),
+      ...cashSubs.map((sub) => sub.userId),
+      ...alacarteOrders.map((order) => order.userId),
+      ...payments.items.map(paymentNoteUserId).filter(Boolean)
+    ];
+    const customers = await User.find({ _id: { $in: ownerIds } }, 'firstName lastName').lean();
     const customerNameById = new Map(
       customers.map((u) => [String(u._id), `${u.firstName || ''} ${u.lastName || ''}`.trim()])
     );
-    const customerNameFor = (sub) => (sub && customerNameById.get(String(sub.userId))) || null;
+    const customerNameFor = (userId) => (userId && customerNameById.get(String(userId))) || null;
     const excludedIdSet = new Set(excludedUserIds.map(String));
 
     const revenueRows = payments.items
-      .map((payment) => ({
-        payment,
-        sub: subscriptionByOrderId.get(payment.order_id),
-        order: alacarteByOrderId.get(payment.order_id)
-      }))
-      .filter(({ sub, order }) => {
-        const owner = sub || order;
-        return !owner || !excludedIdSet.has(String(owner.userId));
+      .map((payment) => {
+        const sub = subscriptionByOrderId.get(payment.order_id);
+        const order = alacarteByOrderId.get(payment.order_id);
+        const ownerId = (sub || order || {}).userId || paymentNoteUserId(payment);
+        return { payment, sub, order, ownerId };
       })
-      .map(({ payment, sub, order }) => ({
-        id: `payment-${payment.id}`,
-        date: new Date(payment.created_at * 1000),
-        type: 'Revenue',
-        description: sub ? `${sub.plan} Payment` : order ? 'À la carte Payment' : 'Subscription Payment',
-        customerName: sub ? customerNameFor(sub) : order ? order.customerName || customerNameFor(order) : null,
-        amount: payment.amount / 100,
-        status: PAYMENT_STATUS_LABELS[payment.status] || payment.status,
-        method: 'Online'
-      }));
+      .filter(({ ownerId }) => !ownerId || !excludedIdSet.has(String(ownerId)))
+      .map(({ payment, sub, order, ownerId }) => {
+        const notes = payment.notes || {};
+        const planName = sub ? sub.plan : notes.plan;
+        const isAlacarte = Boolean(order) || notes.type === 'alacarte';
+        return {
+          id: `payment-${payment.id}`,
+          date: new Date(payment.created_at * 1000),
+          type: 'Revenue',
+          description: planName ? `${planName} Payment` : isAlacarte ? 'À la carte Payment' : 'Subscription Payment',
+          customerName: (order && order.customerName) || customerNameFor(ownerId),
+          customerContact: payment.contact || payment.email || null,
+          amount: payment.amount / 100,
+          status: PAYMENT_STATUS_LABELS[payment.status] || payment.status,
+          method: 'Online'
+        };
+      });
 
     const cashRows = cashSubs.map((sub) => ({
       id: `subscription-${sub._id}`,
       date: sub.createdAt,
       type: 'Revenue',
       description: `${sub.plan} Payment`,
-      customerName: customerNameFor(sub),
+      customerName: customerNameFor(sub.userId),
       amount: computeNetRevenue(sub),
       status: 'Paid',
       method: sub.paymentMethod
