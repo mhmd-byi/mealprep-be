@@ -10,6 +10,7 @@ const DEFAULT_CARB_TYPES = [
     shortCode: 'LCHP',
     color: '#1baf7a',
     nutrition: { protein: point(33), carbs: point(49), fat: point(16), fiber: point(7), kcal: point(472) },
+    goals: ['lose', 'maintain'],
     isActive: true,
     sortOrder: 1,
     websiteName: 'Low-Carb, High-Protein',
@@ -34,6 +35,7 @@ const DEFAULT_CARB_TYPES = [
     shortCode: 'HCHP',
     color: '#eb6834',
     nutrition: { protein: point(37), carbs: point(97), fat: point(23), fiber: point(5), kcal: point(710) },
+    goals: ['gain'],
     isActive: true,
     sortOrder: 3,
     websiteName: 'Weight Gain Mealbox',
@@ -80,6 +82,19 @@ const DEFAULT_CARB_TYPES = [
 
 const MACRO_KEYS = ['protein', 'carbs', 'fat', 'fiber', 'kcal'];
 
+const GOAL_KEYS = ['lose', 'maintain', 'gain'];
+const GOAL_LABELS = { lose: 'Lose weight', maintain: 'Maintain weight', gain: 'Gain muscle' };
+
+const defaultGoalsFor = (slug) => {
+  const preset = DEFAULT_CARB_TYPES.find((item) => item.slug === slug);
+  return preset && preset.goals ? [...preset.goals] : [...GOAL_KEYS];
+};
+
+const goalsOf = (carbType) =>
+  carbType && Array.isArray(carbType.goals)
+    ? GOAL_KEYS.filter((key) => carbType.goals.includes(key))
+    : defaultGoalsFor(carbType && carbType.slug);
+
 const shapeMacro = (macro) => {
   if (!macro || !Number.isFinite(macro.min)) return null;
   return { min: macro.min, max: Number.isFinite(macro.max) && macro.max !== macro.min ? macro.max : null };
@@ -94,6 +109,7 @@ const shapeCarbType = (carbType) => ({
   shortCode: shortCodeFor(carbType),
   color: carbType.color || '#6b7280',
   nutrition: Object.fromEntries(MACRO_KEYS.map((key) => [key, shapeMacro(carbType.nutrition && carbType.nutrition[key])])),
+  goals: goalsOf(carbType),
   isActive: carbType.isActive !== false,
   sortOrder: carbType.sortOrder || 0,
   websiteName: carbType.websiteName || '',
@@ -113,4 +129,4 @@ const findCarbType = async (slug, { activeOnly = false } = {}) => {
   return all.find((item) => item.slug === wanted && (!activeOnly || item.isActive !== false)) || null;
 };
 
-module.exports = { DEFAULT_CARB_TYPES, MACRO_KEYS, shapeCarbType, loadAllCarbTypes, findCarbType };
+module.exports = { DEFAULT_CARB_TYPES, MACRO_KEYS, GOAL_KEYS, GOAL_LABELS, goalsOf, shapeCarbType, loadAllCarbTypes, findCarbType };

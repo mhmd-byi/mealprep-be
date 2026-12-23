@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const CarbType = require('../models/carbTypeModel');
 const Subscription = require('../models/subscriptionModel');
 const { requireAdmin } = require('../utils/requireAdmin');
-const { DEFAULT_CARB_TYPES, MACRO_KEYS, shapeCarbType, loadAllCarbTypes } = require('../utils/carbTypeCatalog');
+const { DEFAULT_CARB_TYPES, MACRO_KEYS, GOAL_KEYS, shapeCarbType, loadAllCarbTypes } = require('../utils/carbTypeCatalog');
 const { logCreated, logDeleted, logUpdated, logActiveChange, logSetup } = require('../utils/catalogLog');
 
 const SLUG_PATTERN = /^[a-z0-9-]{2,40}$/;
@@ -64,6 +64,7 @@ const validateCarbTypeInput = (input = {}, { creating }) => {
   }
 
   const sortOrder = Number.isFinite(Number(input.sortOrder)) ? Math.trunc(Number(input.sortOrder)) : 0;
+  const goals = Array.isArray(input.goals) ? GOAL_KEYS.filter((key) => input.goals.includes(key)) : [...GOAL_KEYS];
 
   return {
     value: {
@@ -72,6 +73,7 @@ const validateCarbTypeInput = (input = {}, { creating }) => {
       shortCode,
       color,
       nutrition,
+      goals,
       isActive: input.isActive === undefined ? true : Boolean(input.isActive),
       sortOrder,
       websiteName: text(input.websiteName, 60),

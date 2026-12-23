@@ -22,6 +22,7 @@ const carbTypeSchema = new Schema(
       fiber: macroSchema,
       kcal: macroSchema
     },
+    goals: { type: [{ type: String, enum: ['lose', 'maintain', 'gain'] }], default: undefined },
     isActive: { type: Boolean, default: true },
     sortOrder: { type: Number, default: 0 },
     websiteName: { type: String, default: '', trim: true, maxlength: 60 },

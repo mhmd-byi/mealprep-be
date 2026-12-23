@@ -1,5 +1,6 @@
 const CatalogChangeLog = require('../models/catalogChangeLogModel');
 const couponRules = require('./couponRules');
+const { GOAL_LABELS, goalsOf } = require('./carbTypeCatalog');
 
 const MACROS = [
   ['protein', 'Protein'],
@@ -59,6 +60,7 @@ const SPECS = {
     { field: 'shortCode', label: 'Short code' },
     { field: 'color', label: 'Colour' },
     ...MACROS.map(macroSpec),
+    { field: 'goals', label: 'Macro Calculator goals', kind: 'list', read: (doc) => (doc ? goalsOf(doc).map((key) => GOAL_LABELS[key]) : null) },
     { field: 'isActive', label: 'Available to customers', kind: 'flag' },
     { field: 'sortOrder', label: 'Display order', kind: 'number' },
     { field: 'websiteName', label: 'Website name' },
