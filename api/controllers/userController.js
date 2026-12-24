@@ -20,6 +20,7 @@ const { cleanMapsUrl } = require('../utils/mapsUrl');
 const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { logAccountCreated } = require('../utils/accountActivity');
+const { deleteCustomerData } = require('../utils/deleteCustomerData');
 const { createRateLimiter, clientIp } = require('../utils/rateLimiter');
 require('dotenv').config();
 
@@ -444,22 +445,34 @@ const updateUser = async function (req, res) {
   }
 };
 
-// Delete User API
 const deleteUser = async function (req, res) {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
+  const caller = await requireAuth(req, res);
+  if (!caller) return;
+  const targetId = String(req.params.userId || '');
+  if (!/^[a-f0-9]{24}$/i.test(targetId)) {
+    return res.status(404).json({ message: 'Account not found.' });
+  }
+  if (!canAccessUser(caller, targetId)) {
+    return res.status(403).json({ message: 'You can only delete your own account.' });
+  }
 
-  User.remove(
-    {
-      _id: req.params.userId
-    },
-    function (err, user) {
-      if (err) {
-        res.send(err);
-      }
-      res.json({ message: 'User deleted Successfully' });
+  try {
+    const target = await User.findById(targetId);
+    if (!target) {
+      return res.status(404).json({ message: 'Account not found.' });
     }
-  );
+    if (target.role !== 'user') {
+      return res.status(403).json({ message: 'Only customer accounts can be deleted.' });
+    }
+
+    const removed = await deleteCustomerData(target);
+    const by = caller._id.equals(target._id) ? 'the customer' : `admin ${caller._id}`;
+    console.log(`Account ${target._id} deleted by ${by}:`, JSON.stringify(removed));
+    res.json({ message: 'Account deleted.', removed });
+  } catch (error) {
+    console.error('Error deleting account:', error);
+    res.status(500).json({ message: 'Could not delete the account. Please try again.' });
+  }
 };
 
 // Forgot and Reset Password API
