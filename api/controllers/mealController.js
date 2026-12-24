@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/userModel');
 const Meal = require('../models/mealModel');
+const MealLibraryItem = require('../models/mealLibraryItemModel');
 const CustomiseMeal = require('../models/customiseMealModel');
 const Activity = require('../models/activityModel');
 const { sendWhatsAppMessage } = require('../utils/sendWhatsApp');
@@ -69,7 +70,32 @@ const createMeal = async (req, res) => {
     res.status(500).json({ message: 'Internal Server Error', error: error.message });
   }
 };
-// Fetch Meal API
+const attachLibraryImages = async (meals) => {
+  const missing = new Set();
+  meals.forEach((meal) =>
+    (meal.items || []).forEach((item) => {
+      if (!item.imageUrl && item.name) missing.add(item.name.trim());
+    })
+  );
+  if (missing.size === 0) return meals;
+
+  const library = await MealLibraryItem.find(
+    { name: { $in: [...missing] }, imageUrl: { $nin: [null, ''] } },
+    { name: 1, imageUrl: 1 }
+  )
+    .collation({ locale: 'en', strength: 2 })
+    .lean();
+  const imageByName = new Map(library.map((entry) => [entry.name.trim().toLowerCase(), entry.imageUrl]));
+
+  meals.forEach((meal) =>
+    (meal.items || []).forEach((item) => {
+      if (item.imageUrl || !item.name) return;
+      const imageUrl = imageByName.get(item.name.trim().toLowerCase());
+      if (imageUrl) item.imageUrl = imageUrl;
+    })
+  );
+  return meals;
+};
 
 const getMeal = async (req, res) => {
   try {
@@ -97,9 +123,9 @@ const getMeal = async (req, res) => {
       const meals = await Meal.find({
         date: { $gte: dayStart, $lte: dayEnd },
         mealType: mealType,
-      });
+      }).lean();
 
-      res.json(meals);
+      res.json(await attachLibraryImages(meals));
     }
   } catch (error) {
     console.error('Error fetching meals:', error);

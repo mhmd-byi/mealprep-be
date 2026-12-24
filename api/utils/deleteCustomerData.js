@@ -4,7 +4,6 @@ const SubscriptionAuditLog = require('../models/subscriptionAuditLogModel');
 const AlacarteOrder = require('../models/alacarteOrderModel');
 const Coupon = require('../models/couponModel');
 const CouponRedemption = require('../models/couponRedemptionModel');
-const Meal = require('../models/mealModel');
 const MealDelivery = require('../models/mealDeliveryModel');
 const MealCancellation = require('../models/mealcancellation');
 const MealDietaryPreference = require('../models/mealDietaryPreferenceModel');
@@ -31,7 +30,6 @@ const deleteCustomerData = async (user) => {
     alacarteOrders: AlacarteOrder.deleteMany({ userId }),
     couponRedemptions: CouponRedemption.deleteMany({ userId }),
     couponCustomerLists: Coupon.updateMany({ customerIds: userId }, { $pull: { customerIds: userId } }),
-    meals: Meal.deleteMany({ userId }),
     mealDeliveries: MealDelivery.deleteMany({ userId }),
     mealCancellations: MealCancellation.deleteMany({ userId }),
     mealDietaryPreferences: MealDietaryPreference.deleteMany({ userId }),
