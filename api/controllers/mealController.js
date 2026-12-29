@@ -14,6 +14,27 @@ const {
 } = require('../utils/dateUtils');
 require('dotenv').config();
 
+const NUTRITION_KEYS = ['kcal', 'protein', 'carbs', 'fat'];
+
+const cleanNutrition = (nutrition) => {
+  if (!nutrition || typeof nutrition !== 'object') return null;
+  const cleaned = {};
+  NUTRITION_KEYS.forEach((key) => {
+    const value = Number(nutrition[key]);
+    if (Number.isFinite(value) && value > 0 && value < 10000) cleaned[key] = Math.round(value * 10) / 10;
+  });
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
+};
+
+const withCleanNutrition = (items) =>
+  items.map((item) => {
+    const plain = item && typeof item.toObject === 'function' ? item.toObject() : { ...item };
+    const nutrition = cleanNutrition(plain.nutrition);
+    if (nutrition) plain.nutrition = nutrition;
+    else delete plain.nutrition;
+    return plain;
+  });
+
 const LUNCH_CUTOFF_MINUTES = 10.5 * 60; // 10:30 AM
 const DINNER_CUTOFF_MINUTES = 16 * 60; // 4:00 PM
 
@@ -50,9 +71,11 @@ const createMeal = async (req, res) => {
       mealType: mealType,
     });
 
+    const cleanItems = withCleanNutrition(items);
+
     if (existingMeal) {
       existingMeal.mealType = mealType;
-      existingMeal.items = items;
+      existingMeal.items = cleanItems;
       const updatedMeal = await existingMeal.save();
       res.status(200).json(updatedMeal);
     } else {
@@ -60,7 +83,7 @@ const createMeal = async (req, res) => {
         userId,
         date,
         mealType,
-        items
+        items: cleanItems
       });
       const savedMeal = await newMeal.save();
       res.status(201).json(savedMeal);
@@ -70,28 +93,30 @@ const createMeal = async (req, res) => {
     res.status(500).json({ message: 'Internal Server Error', error: error.message });
   }
 };
-const attachLibraryImages = async (meals) => {
+const attachLibraryDetails = async (meals) => {
   const missing = new Set();
   meals.forEach((meal) =>
     (meal.items || []).forEach((item) => {
-      if (!item.imageUrl && item.name) missing.add(item.name.trim());
+      if (item.name && (!item.imageUrl || !cleanNutrition(item.nutrition))) missing.add(item.name.trim());
     })
   );
   if (missing.size === 0) return meals;
 
-  const library = await MealLibraryItem.find(
-    { name: { $in: [...missing] }, imageUrl: { $nin: [null, ''] } },
-    { name: 1, imageUrl: 1 }
-  )
+  const library = await MealLibraryItem.find({ name: { $in: [...missing] } }, { name: 1, imageUrl: 1, nutrition: 1 })
     .collation({ locale: 'en', strength: 2 })
     .lean();
-  const imageByName = new Map(library.map((entry) => [entry.name.trim().toLowerCase(), entry.imageUrl]));
+  const libraryByName = new Map(library.map((entry) => [entry.name.trim().toLowerCase(), entry]));
 
   meals.forEach((meal) =>
     (meal.items || []).forEach((item) => {
-      if (item.imageUrl || !item.name) return;
-      const imageUrl = imageByName.get(item.name.trim().toLowerCase());
-      if (imageUrl) item.imageUrl = imageUrl;
+      if (!item.name) return;
+      const entry = libraryByName.get(item.name.trim().toLowerCase());
+      if (!entry) return;
+      if (!item.imageUrl && entry.imageUrl) item.imageUrl = entry.imageUrl;
+      if (!cleanNutrition(item.nutrition)) {
+        const nutrition = cleanNutrition(entry.nutrition);
+        if (nutrition) item.nutrition = nutrition;
+      }
     })
   );
   return meals;
@@ -125,7 +150,7 @@ const getMeal = async (req, res) => {
         mealType: mealType,
       }).lean();
 
-      res.json(await attachLibraryImages(meals));
+      res.json(await attachLibraryDetails(meals));
     }
   } catch (error) {
     console.error('Error fetching meals:', error);

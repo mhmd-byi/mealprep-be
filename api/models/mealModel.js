@@ -6,7 +6,13 @@ const mealItemSchema = new Schema({
   weight: { type: String, required: true },
   type: { type: String, required: true },
   description: { type: String },
-  imageUrl: { type: String, default: '' }
+  imageUrl: { type: String, default: '' },
+  nutrition: {
+    kcal: { type: Number },
+    protein: { type: Number },
+    carbs: { type: Number },
+    fat: { type: Number }
+  }
 });
 
 const mealSchema = new Schema(
