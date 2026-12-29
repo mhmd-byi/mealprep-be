@@ -4,6 +4,7 @@ const Meal = require('../models/mealModel');
 const MealLibraryItem = require('../models/mealLibraryItemModel');
 const MealCategory = require('../models/mealCategoryModel');
 const { TAG_FIELDS, cleanTagList } = require('../utils/mealTags');
+const { requireAdmin } = require('../utils/requireAdmin');
 const CustomiseMeal = require('../models/customiseMealModel');
 const Activity = require('../models/activityModel');
 const { sendWhatsAppMessage } = require('../utils/sendWhatsApp');
@@ -12,7 +13,9 @@ const {
   currentISTMinutesSinceMidnight,
   todayCalendarDateUTC,
   parseCalendarDate,
-  calendarDateRangeUTC
+  calendarDateRangeUTC,
+  calendarDateKey,
+  diffInCalendarDays
 } = require('../utils/dateUtils');
 require('dotenv').config();
 
@@ -377,9 +380,19 @@ const getCustomisedMealRequests = async (req, res) => {
 };
 
 //  Remove Meal Api
+const isObjectId = (value) => /^[a-f0-9]{24}$/i.test(String(value || ''));
+const isDateKey = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseCalendarDate(value).getTime());
+const MENU_SLOTS = ['lunch', 'dinner'];
+const MAX_MENU_RANGE_DAYS = 62;
+
 const removeMealItem = async (req, res) => {
   try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
     const { mealId, itemId } = req.params;
+    if (!isObjectId(mealId) || !isObjectId(itemId)) {
+      return res.status(404).json({ message: 'Meal not found' });
+    }
     const meal = await Meal.findById(mealId);
 
     if (!meal) {
@@ -403,6 +416,8 @@ const removeMealItem = async (req, res) => {
 
 // upload Image api
 const updateOrCreateMealWithImages = async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
   const { date, imageUrls, userId } = req.body;
 
   if (!date || !imageUrls || !userId || imageUrls.length === 0) {
@@ -454,43 +469,28 @@ const fetchMenuImages = async (req, res) => {
 
 const deleteAnImage = async (req, res) => {
   try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
     const { url, date } = req.body;
 
-    if (!date) {
+    if (!isDateKey(date)) {
       return res.status(400).json({ message: 'Date parameter is required' });
+    }
+    if (typeof url !== 'string' || !url) {
+      return res.status(400).json({ message: 'Choose a photo to remove.' });
     }
 
     const { start: dayStart, end: dayEnd } = calendarDateRangeUTC(date);
-
-    const mealForDeleteImage = await Meal.find({
-      date: { $gte: dayStart, $lte: dayEnd },
-      imageUrls: { $gte: 1 },
-    });
-    if (!mealForDeleteImage) {
-      return res.status(404).json({ message: 'No meal found for the specified date' });
-    }
-    const updatedImageUrls = mealForDeleteImage?.[0]?.imageUrls?.filter(image => image !== url);
-    if (updatedImageUrls?.length === mealForDeleteImage?.[0]?.imageUrls?.length) {
+    const dayQuery = { date: { $gte: dayStart, $lte: dayEnd } };
+    const result = await Meal.updateMany({ ...dayQuery, imageUrls: url }, { $pull: { imageUrls: url } });
+    if (!result || !result.nModified) {
       return res.status(404).json({ message: 'Image URL not found in the meal data' });
     }
 
-    const result = await Meal.updateOne(
-      { _id: mealForDeleteImage[0]._id },
-      { $set: { imageUrls: updatedImageUrls } }
-    );
-
-    // Check if the document was actually updated
-    if (result.matchedCount === 0) {
-      return res.status(404).json({ message: 'No matching document found to update' });
-    }
-
-    if (result.modifiedCount === 0) {
-      return res.status(406).json({ message: 'Document not modified' });
-    }
-
+    const remaining = await Meal.find(dayQuery, { imageUrls: 1 }).lean();
     res.json({
       message: 'Image URL removed successfully',
-      updatedImageUrls: updatedImageUrls
+      updatedImageUrls: [...new Set(remaining.flatMap((meal) => meal.imageUrls || []))]
     });
   } catch (e) {
     console.error('Error deleting image URL:', e);
@@ -498,7 +498,84 @@ const deleteAnImage = async (req, res) => {
   }
 };
 
+const listPublishedMenus = async (req, res) => {
+  try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const { from, to } = req.query;
+    if (!isDateKey(from) || !isDateKey(to)) {
+      return res.status(400).json({ message: 'from and to must be dates (YYYY-MM-DD).' });
+    }
+    const span = diffInCalendarDays(parseCalendarDate(to), parseCalendarDate(from));
+    if (span < 0 || span > MAX_MENU_RANGE_DAYS) {
+      return res.status(400).json({ message: `Choose a range of up to ${MAX_MENU_RANGE_DAYS} days.` });
+    }
+
+    const meals = await Meal.find({
+      date: { $gte: calendarDateRangeUTC(from).start, $lte: calendarDateRangeUTC(to).end }
+    }).lean();
+
+    const byDate = new Map();
+    meals.forEach((meal) => {
+      const key = calendarDateKey(meal.date);
+      if (!byDate.has(key)) byDate.set(key, { date: key, photos: [], lunch: null, dinner: null });
+      const day = byDate.get(key);
+      (meal.imageUrls || []).forEach((url) => {
+        if (!day.photos.includes(url)) day.photos.push(url);
+      });
+      if (MENU_SLOTS.includes(meal.mealType) && (meal.items || []).length > 0) {
+        const existing = day[meal.mealType];
+        day[meal.mealType] = {
+          mealIds: [...(existing ? existing.mealIds : []), String(meal._id)],
+          items: [...(existing ? existing.items : []), ...meal.items]
+        };
+      }
+    });
+
+    const menus = [...byDate.values()]
+      .filter((day) => day.lunch || day.dinner || day.photos.length > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    res.json({ menus });
+  } catch (error) {
+    console.error('Error listing published menus:', error);
+    res.status(500).json({ message: 'Could not load published menus. Please try again.' });
+  }
+};
+
+const deletePublishedMenu = async (req, res) => {
+  try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const { date, mealType } = req.body || {};
+    if (!isDateKey(date) || !MENU_SLOTS.includes(mealType)) {
+      return res.status(400).json({ message: 'Choose a date and lunch or dinner.' });
+    }
+
+    const { start: dayStart, end: dayEnd } = calendarDateRangeUTC(date);
+    const meals = await Meal.find({ date: { $gte: dayStart, $lte: dayEnd }, mealType });
+    const withItems = meals.filter((meal) => (meal.items || []).length > 0);
+    if (withItems.length === 0) {
+      return res.status(404).json({ message: 'There is no published menu for that meal.' });
+    }
+
+    for (const meal of withItems) {
+      if ((meal.imageUrls || []).length > 0) {
+        meal.items = [];
+        await meal.save();
+      } else {
+        await Meal.deleteOne({ _id: meal._id });
+      }
+    }
+    res.json({ message: 'Menu deleted.', date, mealType });
+  } catch (error) {
+    console.error('Error deleting published menu:', error);
+    res.status(500).json({ message: 'Could not delete the menu. Please try again.' });
+  }
+};
+
 module.exports = {
+  listPublishedMenus,
+  deletePublishedMenu,
   createMeal,
   getMeal,
   removeMealItem,
