@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/userModel');
 const Meal = require('../models/mealModel');
 const MealLibraryItem = require('../models/mealLibraryItemModel');
+const MealCategory = require('../models/mealCategoryModel');
 const CustomiseMeal = require('../models/customiseMealModel');
 const Activity = require('../models/activityModel');
 const { sendWhatsAppMessage } = require('../utils/sendWhatsApp');
@@ -26,12 +27,38 @@ const cleanNutrition = (nutrition) => {
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 };
 
-const withCleanNutrition = (items) =>
+const MAX_TAGS = 10;
+const MAX_TAG_LENGTH = 30;
+
+const cleanTags = (tags) => {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set();
+  return tags
+    .map((tag) => (typeof tag === 'string' ? tag.trim().replace(/\s+/g, ' ').slice(0, MAX_TAG_LENGTH) : ''))
+    .filter((tag) => {
+      const key = tag.toLowerCase();
+      if (!tag || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, MAX_TAGS);
+};
+
+const MAX_CATEGORY_LENGTH = 40;
+
+const cleanCategory = (value) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, MAX_CATEGORY_LENGTH) : '';
+
+const withCleanDetails = (items) =>
   items.map((item) => {
     const plain = item && typeof item.toObject === 'function' ? item.toObject() : { ...item };
     const nutrition = cleanNutrition(plain.nutrition);
     if (nutrition) plain.nutrition = nutrition;
     else delete plain.nutrition;
+    plain.tags = cleanTags(plain.tags);
+    const category = cleanCategory(plain.category);
+    if (category) plain.category = category;
+    else delete plain.category;
     return plain;
   });
 
@@ -71,7 +98,7 @@ const createMeal = async (req, res) => {
       mealType: mealType,
     });
 
-    const cleanItems = withCleanNutrition(items);
+    const cleanItems = withCleanDetails(items);
 
     if (existingMeal) {
       existingMeal.mealType = mealType;
@@ -93,16 +120,19 @@ const createMeal = async (req, res) => {
     res.status(500).json({ message: 'Internal Server Error', error: error.message });
   }
 };
-const attachLibraryDetails = async (meals) => {
+const fillFromLibrary = async (meals) => {
   const missing = new Set();
   meals.forEach((meal) =>
     (meal.items || []).forEach((item) => {
-      if (item.name && (!item.imageUrl || !cleanNutrition(item.nutrition))) missing.add(item.name.trim());
+      const incomplete = !item.imageUrl || !cleanNutrition(item.nutrition) || cleanTags(item.tags).length === 0 || !cleanCategory(item.category);
+      if (item.name && incomplete) {
+        missing.add(item.name.trim());
+      }
     })
   );
   if (missing.size === 0) return meals;
 
-  const library = await MealLibraryItem.find({ name: { $in: [...missing] } }, { name: 1, imageUrl: 1, nutrition: 1 })
+  const library = await MealLibraryItem.find({ name: { $in: [...missing] } }, { name: 1, imageUrl: 1, nutrition: 1, tags: 1, category: 1 })
     .collation({ locale: 'en', strength: 2 })
     .lean();
   const libraryByName = new Map(library.map((entry) => [entry.name.trim().toLowerCase(), entry]));
@@ -117,10 +147,39 @@ const attachLibraryDetails = async (meals) => {
         const nutrition = cleanNutrition(entry.nutrition);
         if (nutrition) item.nutrition = nutrition;
       }
+      if (cleanTags(item.tags).length === 0) {
+        const tags = cleanTags(entry.tags);
+        if (tags.length > 0) item.tags = tags;
+      }
+      if (!cleanCategory(item.category)) {
+        const category = cleanCategory(entry.category);
+        if (category) item.category = category;
+      }
     })
   );
   return meals;
 };
+
+const attachCategoryColors = async (meals) => {
+  const names = new Set();
+  meals.forEach((meal) => (meal.items || []).forEach((item) => item.category && names.add(item.category)));
+  if (names.size === 0) return meals;
+
+  const categories = await MealCategory.find({ name: { $in: [...names] } }, { name: 1, color: 1 })
+    .collation({ locale: 'en', strength: 2 })
+    .lean();
+  const colorByName = new Map(categories.map((category) => [category.name.trim().toLowerCase(), category.color]));
+
+  meals.forEach((meal) =>
+    (meal.items || []).forEach((item) => {
+      const color = item.category ? colorByName.get(item.category.trim().toLowerCase()) : null;
+      if (color && /^#[0-9a-f]{6}$/i.test(color)) item.categoryColor = color;
+    })
+  );
+  return meals;
+};
+
+const attachMenuDetails = async (meals) => attachCategoryColors(await fillFromLibrary(meals));
 
 const getMeal = async (req, res) => {
   try {
@@ -150,7 +209,7 @@ const getMeal = async (req, res) => {
         mealType: mealType,
       }).lean();
 
-      res.json(await attachLibraryDetails(meals));
+      res.json(await attachMenuDetails(meals));
     }
   } catch (error) {
     console.error('Error fetching meals:', error);

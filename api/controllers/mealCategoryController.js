@@ -1,5 +1,6 @@
 const MealCategory = require('../models/mealCategoryModel');
 const MealLibraryItem = require('../models/mealLibraryItemModel');
+const Meal = require('../models/mealModel');
 const { requireAdmin } = require('../utils/requireAdmin');
 
 const getMealCategories = async (req, res) => {
@@ -69,6 +70,11 @@ const updateMealCategory = async (req, res) => {
 
     if (updates.name && updates.name !== oldName) {
       await MealLibraryItem.updateMany({ category: oldName }, { $set: { category: updates.name } });
+      await Meal.updateMany(
+        { 'items.category': oldName },
+        { $set: { 'items.$[item].category': updates.name } },
+        { arrayFilters: [{ 'item.category': oldName }] }
+      );
     }
 
     res.json(updated);
