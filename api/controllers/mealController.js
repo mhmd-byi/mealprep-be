@@ -542,6 +542,78 @@ const listPublishedMenus = async (req, res) => {
   }
 };
 
+const MAX_DAY_MENU_ITEMS = 30;
+
+const cleanMenuItems = (items) => {
+  if (!Array.isArray(items)) return { error: 'Dishes must be a list.' };
+  if (items.length > MAX_DAY_MENU_ITEMS) return { error: `A meal can have up to ${MAX_DAY_MENU_ITEMS} dishes.` };
+  const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const prepared = items.map((item) => ({
+    ...(item && typeof item === 'object' ? item : {}),
+    name: text(item && item.name, 120),
+    weight: text(item && item.weight, 60) || '1 serving',
+    type: text(item && item.type, 20) || 'veg',
+    description: text(item && item.description, 500),
+    imageUrl: text(item && item.imageUrl, 500)
+  }));
+  if (prepared.some((item) => !item.name)) return { error: 'Every dish needs a name.' };
+  return { value: withCleanDetails(prepared).map(({ _id, ...item }) => item) };
+};
+
+const clearSlot = async (meals) => {
+  for (const meal of meals) {
+    if ((meal.items || []).length === 0) continue;
+    if ((meal.imageUrls || []).length > 0) {
+      meal.items = [];
+      await meal.save();
+    } else {
+      await Meal.deleteOne({ _id: meal._id });
+    }
+  }
+};
+
+const publishDayMenu = async (req, res) => {
+  try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const { date } = req.body || {};
+    if (!isDateKey(date)) {
+      return res.status(400).json({ message: 'Choose a date for the menu.' });
+    }
+    const slots = {};
+    for (const slot of MENU_SLOTS) {
+      const cleaned = cleanMenuItems(req.body[slot] || []);
+      if (cleaned.error) return res.status(400).json({ message: cleaned.error });
+      slots[slot] = cleaned.value;
+    }
+    if (slots.lunch.length === 0 && slots.dinner.length === 0) {
+      return res.status(400).json({ message: 'Add at least one dish to lunch or dinner.' });
+    }
+
+    const { start: dayStart, end: dayEnd } = calendarDateRangeUTC(date);
+    for (const slot of MENU_SLOTS) {
+      const meals = await Meal.find({ date: { $gte: dayStart, $lte: dayEnd }, mealType: slot });
+      if (slots[slot].length === 0) {
+        await clearSlot(meals);
+        continue;
+      }
+      const [target, ...extra] = meals;
+      if (target) {
+        target.items = slots[slot];
+        await target.save();
+        await clearSlot(extra);
+      } else {
+        await Meal.create({ userId: admin._id, date: parseCalendarDate(date), mealType: slot, items: slots[slot] });
+      }
+    }
+
+    res.json({ message: 'Menu published.', date, lunch: slots.lunch.length, dinner: slots.dinner.length });
+  } catch (error) {
+    console.error('Error publishing day menu:', error);
+    res.status(500).json({ message: 'Could not publish the menu. Please try again.' });
+  }
+};
+
 const deletePublishedMenu = async (req, res) => {
   try {
     const admin = await requireAdmin(req, res);
@@ -558,14 +630,7 @@ const deletePublishedMenu = async (req, res) => {
       return res.status(404).json({ message: 'There is no published menu for that meal.' });
     }
 
-    for (const meal of withItems) {
-      if ((meal.imageUrls || []).length > 0) {
-        meal.items = [];
-        await meal.save();
-      } else {
-        await Meal.deleteOne({ _id: meal._id });
-      }
-    }
+    await clearSlot(withItems);
     res.json({ message: 'Menu deleted.', date, mealType });
   } catch (error) {
     console.error('Error deleting published menu:', error);
@@ -574,6 +639,7 @@ const deletePublishedMenu = async (req, res) => {
 };
 
 module.exports = {
+  publishDayMenu,
   listPublishedMenus,
   deletePublishedMenu,
   createMeal,

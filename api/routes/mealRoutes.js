@@ -7,6 +7,7 @@ const {
     deleteAnImage,
     listPublishedMenus,
     deletePublishedMenu,
+    publishDayMenu,
 } = require('../controllers/mealController');
 
 const mealRoutes = function(app) {
@@ -25,6 +26,8 @@ const mealRoutes = function(app) {
   app.route('/meal/admin/menus').get(listPublishedMenus);
 
   app.route('/meal/admin/menu').delete(deletePublishedMenu);
+
+  app.route('/meal/admin/day-menu').post(publishDayMenu);
 
   app.route('/meal/customise-meal-request').put(customizeMealRequest);
 
