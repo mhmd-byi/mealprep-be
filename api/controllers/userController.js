@@ -17,6 +17,7 @@ const {
   cleanProfileFields
 } = require('../utils/profileFields');
 const { cleanMapsUrl } = require('../utils/mapsUrl');
+const { cleanMacroProfile } = require('../utils/macroProfile');
 const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { logAccountCreated } = require('../utils/accountActivity');
@@ -445,6 +446,34 @@ const updateUser = async function (req, res) {
   }
 };
 
+const saveMacroProfile = async (req, res) => {
+  try {
+    const caller = await requireAuth(req, res);
+    if (!caller) return;
+    const targetId = String(req.params.userId || '');
+    if (!/^[a-f0-9]{24}$/i.test(targetId)) {
+      return res.status(404).json({ message: 'Account not found.' });
+    }
+    if (!canAccessUser(caller, targetId)) {
+      return res.status(403).json({ message: 'You can only save your own macro targets.' });
+    }
+    const cleaned = cleanMacroProfile(req.body);
+    if (cleaned.error) {
+      return res.status(400).json({ message: cleaned.error });
+    }
+    const user = await User.findByIdAndUpdate(targetId, { $set: { macroProfile: cleaned.value } }, { new: true })
+      .select('macroProfile')
+      .lean();
+    if (!user) {
+      return res.status(404).json({ message: 'Account not found.' });
+    }
+    res.json({ macroProfile: user.macroProfile });
+  } catch (error) {
+    console.error('Error saving macro profile:', error);
+    res.status(500).json({ message: 'Could not save your macro targets. Please try again.' });
+  }
+};
+
 const deleteUser = async function (req, res) {
   const caller = await requireAuth(req, res);
   if (!caller) return;
@@ -608,6 +637,7 @@ module.exports = {
   createUser,
   getAllUsers,
   getUserById,
+  saveMacroProfile,
   updateUser,
   deleteUser,
   forgotPassword,

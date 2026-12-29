@@ -2,6 +2,36 @@ const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
 const bcrypt = require('bcrypt');
 
+const macroProfileSchema = new Schema({
+  form: {
+    units: String,
+    gender: String,
+    age: String,
+    weight: String,
+    heightCm: String,
+    heightFt: String,
+    heightIn: String,
+    activity: String,
+    goal: String,
+    followsKeto: Boolean
+  },
+  age: Number,
+  weightKg: Number,
+  heightCm: Number,
+  calories: Number,
+  protein: Number,
+  carbs: Number,
+  fat: Number,
+  mealCalories: Number,
+  mealProtein: Number,
+  mealCarbs: Number,
+  mealFat: Number,
+  homeCalories: Number,
+  carbTypeSlug: String,
+  carbTypeName: String,
+  savedAt: Date
+}, { _id: false });
+
 const userSchema = new Schema({
   role: {
     type: String,
@@ -68,6 +98,10 @@ const userSchema = new Schema({
   professionOther: {
     type: String,
     default: ''
+  },
+  macroProfile: {
+    type: macroProfileSchema,
+    default: undefined
   },
   notificationPrefs: {
     announcements: {
