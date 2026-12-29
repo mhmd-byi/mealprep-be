@@ -61,6 +61,32 @@ const DEFAULT_PLANS = [
   }
 ];
 
+const positive = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+};
+
+const planPrices = (plan) => {
+  const base = positive(plan && plan.price) || 0;
+  const stored = (plan && plan.prices) || {};
+  return {
+    lunch: positive(stored.lunch) || base,
+    dinner: positive(stored.dinner) || base,
+    lunchAndDinner: positive(stored.lunchAndDinner) || base * 2
+  };
+};
+
+const startingPrice = (prices) => Math.min(prices.lunch, prices.dinner);
+
+const lunchDinnerOfSub = (sub, plan) => {
+  if (plan && positive(plan.meals) && Number(sub.totalMeals) >= plan.meals * 2) return 'lunchAndDinner';
+  const lunch = (sub.lunchMeals || 0) + (sub.nextDayLunchMeals || 0) > 0;
+  const dinner = (sub.dinnerMeals || 0) + (sub.nextDayDinnerMeals || 0) > 0;
+  if (lunch && dinner) return 'lunchAndDinner';
+  if (dinner) return 'dinner';
+  return 'lunch';
+};
+
 const shapePlan = (plan) => ({
   _id: plan._id || null,
   name: plan.name,
@@ -69,6 +95,7 @@ const shapePlan = (plan) => ({
   period: plan.period || '',
   description: plan.description || '',
   features: plan.features || [],
+  prices: planPrices(plan),
   color: plan.color || '#6b7280',
   isActive: plan.isActive !== false,
   sortOrder: plan.sortOrder || 0,
@@ -92,18 +119,27 @@ const findPlanByName = async (name, { activeOnly = false } = {}) => {
 };
 
 const quotePlan = (plan, lunchDinner) => {
-  const multiplier = lunchDinner === 'lunchAndDinner' ? 2 : 1;
-  return { price: plan.price * multiplier, meals: plan.meals * multiplier };
+  const choice = LUNCH_DINNER_VALUES.includes(lunchDinner) ? lunchDinner : 'lunch';
+  return { price: planPrices(plan)[choice], meals: plan.meals * (choice === 'lunchAndDinner' ? 2 : 1) };
 };
 
-const pricePerMealOfPlan = (plan) => plan.price / plan.meals;
+const pricePerMealOfPlan = (plan, lunchDinner = 'lunch') => {
+  const { price, meals } = quotePlan(plan, lunchDinner);
+  return price / meals;
+};
 
-const backfillPricePerMeal = (planName, price, meals) =>
-  Subscription.updateMany(
-    { plan: planName, $or: [{ pricePerMeal: { $exists: false } }, { pricePerMeal: null }] },
-    { $set: { pricePerMeal: price / meals } },
-    { timestamps: false }
-  );
+const MISSING_PRICE = { $or: [{ pricePerMeal: { $exists: false } }, { pricePerMeal: null }] };
+const HAS_LUNCH = { $or: [{ lunchMeals: { $gt: 0 } }, { nextDayLunchMeals: { $gt: 0 } }] };
+const HAS_DINNER = { $or: [{ dinnerMeals: { $gt: 0 } }, { nextDayDinnerMeals: { $gt: 0 } }] };
+const NO_LUNCH = { lunchMeals: { $not: { $gt: 0 } }, nextDayLunchMeals: { $not: { $gt: 0 } } };
+
+const backfillPricePerMeal = async (planName, plan) => {
+  const set = (lunchDinner) => ({ $set: { pricePerMeal: pricePerMealOfPlan(plan, lunchDinner) } });
+  const both = { $or: [{ $and: [HAS_LUNCH, HAS_DINNER] }, { totalMeals: { $gte: plan.meals * 2 } }] };
+  await Subscription.updateMany({ plan: planName, $and: [MISSING_PRICE, both] }, set('lunchAndDinner'), { timestamps: false });
+  await Subscription.updateMany({ plan: planName, $and: [MISSING_PRICE, HAS_DINNER, NO_LUNCH] }, set('dinner'), { timestamps: false });
+  await Subscription.updateMany({ plan: planName, $and: [MISSING_PRICE] }, set('lunch'), { timestamps: false });
+};
 
 module.exports = {
   LUNCH_DINNER_VALUES,
@@ -112,6 +148,9 @@ module.exports = {
   loadAllPlans,
   loadActivePlans,
   findPlanByName,
+  planPrices,
+  startingPrice,
+  lunchDinnerOfSub,
   quotePlan,
   pricePerMealOfPlan,
   backfillPricePerMeal

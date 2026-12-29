@@ -1,6 +1,7 @@
 const CatalogChangeLog = require('../models/catalogChangeLogModel');
 const couponRules = require('./couponRules');
 const { GOAL_LABELS, goalsOf } = require('./carbTypeCatalog');
+const { planPrices } = require('./planCatalog');
 
 const MACROS = [
   ['protein', 'Protein'],
@@ -23,7 +24,15 @@ const macroSpec = ([key, label]) => ({
 const SPECS = {
   plan: [
     { field: 'name', label: 'Name' },
-    { field: 'price', label: 'Price', kind: 'money', price: true },
+    { field: 'prices.lunch', label: 'Lunch price', kind: 'money', price: true, read: (doc) => (doc ? planPrices(doc).lunch : null) },
+    { field: 'prices.dinner', label: 'Dinner price', kind: 'money', price: true, read: (doc) => (doc ? planPrices(doc).dinner : null) },
+    {
+      field: 'prices.lunchAndDinner',
+      label: 'Lunch + Dinner price',
+      kind: 'money',
+      price: true,
+      read: (doc) => (doc ? planPrices(doc).lunchAndDinner : null)
+    },
     { field: 'meals', label: 'Meals', kind: 'number' },
     { field: 'period', label: 'Period' },
     { field: 'description', label: 'Description' },
@@ -89,7 +98,7 @@ const SPECS = {
 };
 
 const SNAPSHOT_FIELDS = {
-  plan: ['name', 'price', 'meals', 'period', 'description', 'isActive'],
+  plan: ['name', 'prices.lunch', 'prices.dinner', 'prices.lunchAndDinner', 'meals', 'period', 'description', 'isActive'],
   product: ['name', 'price', 'compareAtPrice', 'dietType', 'category', 'isActive', 'stock'],
   category: ['name', 'sortOrder'],
   'carb-type': ['name', 'shortCode', 'isActive'],

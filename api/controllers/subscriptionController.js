@@ -226,7 +226,7 @@ const createSubscription = async (req, res) => {
       userId,
       subscriptionStartDate,
       plan,
-      pricePerMeal: planDoc ? pricePerMealOfPlan(planDoc) : null,
+      pricePerMeal: planDoc ? pricePerMealOfPlan(planDoc, Number(meals) >= planDoc.meals * 2 ? 'lunchAndDinner' : req.body.lunchDinner) : null,
       lunchMeals: mealAdjustment.lunchMeals,
       dinnerMeals: mealAdjustment.dinnerMeals,
       nextDayLunchMeals: mealAdjustment.nextDayLunchMeals,

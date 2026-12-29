@@ -3,7 +3,7 @@ const Plan = require('../models/planModel');
 const Subscription = require('../models/subscriptionModel');
 const Coupon = require('../models/couponModel');
 const { requireAdmin } = require('../utils/requireAdmin');
-const { DEFAULT_PLANS, shapePlan, loadAllPlans, backfillPricePerMeal } = require('../utils/planCatalog');
+const { DEFAULT_PLANS, shapePlan, loadAllPlans, backfillPricePerMeal, planPrices, startingPrice } = require('../utils/planCatalog');
 const { logCreated, logDeleted, logUpdated, logActiveChange, logSetup } = require('../utils/catalogLog');
 
 const COLLATION = { locale: 'en', strength: 2 };
@@ -20,8 +20,21 @@ const validatePlanInput = (input = {}) => {
   const name = text(input.name, 60);
   if (!name) return { error: 'A plan name is required.' };
 
-  const price = Number(input.price);
-  if (!Number.isFinite(price) || price < 1 || price > 1000000) return { error: 'Enter a price of at least ₹1.' };
+  const money = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 1 && number <= 1000000 ? Math.round(number * 100) / 100 : null;
+  };
+  const given = input.prices && typeof input.prices === 'object' ? input.prices : {};
+  const single = money(input.price);
+  const pick = (key, fallback) => (given[key] === undefined || given[key] === null || given[key] === '' ? fallback : money(given[key]));
+  const prices = {
+    lunch: pick('lunch', single),
+    dinner: pick('dinner', single),
+    lunchAndDinner: pick('lunchAndDinner', single === null ? null : single * 2)
+  };
+  if (prices.lunch === null) return { error: 'Enter a lunch price of at least ₹1.' };
+  if (prices.dinner === null) return { error: 'Enter a dinner price of at least ₹1.' };
+  if (prices.lunchAndDinner === null) return { error: 'Enter a lunch + dinner price of at least ₹1.' };
 
   const meals = Number(input.meals);
   if (!Number.isInteger(meals) || meals < 1 || meals > 200) return { error: 'Meals must be a whole number between 1 and 200.' };
@@ -41,7 +54,8 @@ const validatePlanInput = (input = {}) => {
   return {
     value: {
       name,
-      price: Math.round(price * 100) / 100,
+      price: startingPrice(prices),
+      prices,
       meals,
       period: text(input.period, 20),
       description: text(input.description, 200),
@@ -102,7 +116,7 @@ const setupDefaultPlans = async (req, res) => {
     }
     const created = await Plan.insertMany(DEFAULT_PLANS);
     for (const plan of DEFAULT_PLANS) {
-      await backfillPricePerMeal(plan.name, plan.price, plan.meals);
+      await backfillPricePerMeal(plan.name, plan);
     }
     await logSetup(admin, 'plan', created, 'Default plans');
     res.status(201).json(await buildAdminList());
@@ -125,7 +139,7 @@ const createPlan = async (req, res) => {
     if ((await Plan.estimatedDocumentCount()) === 0) {
       const created = await Plan.insertMany(DEFAULT_PLANS);
       for (const plan of DEFAULT_PLANS) {
-        await backfillPricePerMeal(plan.name, plan.price, plan.meals);
+        await backfillPricePerMeal(plan.name, plan);
       }
       await logSetup(admin, 'plan', created, 'Default plans');
     }
@@ -147,7 +161,14 @@ const updatePlan = async (req, res) => {
     const plan = await Plan.findById(req.params.planId);
     if (!plan) return res.status(404).json({ message: 'Plan not found.' });
 
-    const checked = validatePlanInput({ ...plan.toObject(), ...req.body });
+    const current = planPrices(plan);
+    const submittedPrices =
+      req.body.prices && typeof req.body.prices === 'object'
+        ? { ...current, ...req.body.prices }
+        : req.body.price !== undefined
+          ? { lunch: req.body.price, dinner: req.body.price, lunchAndDinner: current.lunchAndDinner }
+          : current;
+    const checked = validatePlanInput({ ...plan.toObject(), ...req.body, prices: submittedPrices });
     if (checked.error) return res.status(400).json({ message: checked.error });
 
     const next = checked.value;
@@ -158,8 +179,9 @@ const updatePlan = async (req, res) => {
 
     const oldName = plan.name;
     const before = plan.toObject();
-    if (next.price !== plan.price || next.meals !== plan.meals) {
-      await backfillPricePerMeal(oldName, plan.price, plan.meals);
+    const pricesChanged = JSON.stringify(next.prices) !== JSON.stringify(current);
+    if (pricesChanged || next.meals !== plan.meals) {
+      await backfillPricePerMeal(oldName, before);
     }
 
     Object.assign(plan, next);

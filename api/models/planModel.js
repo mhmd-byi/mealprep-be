@@ -5,6 +5,11 @@ const planSchema = new Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 60, unique: true },
     price: { type: Number, required: true, min: 1 },
+    prices: {
+      lunch: { type: Number, min: 1 },
+      dinner: { type: Number, min: 1 },
+      lunchAndDinner: { type: Number, min: 1 }
+    },
     meals: { type: Number, required: true, min: 1, max: 200 },
     period: { type: String, default: '', trim: true, maxlength: 20 },
     description: { type: String, default: '', trim: true, maxlength: 200 },

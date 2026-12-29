@@ -15,7 +15,7 @@ const { cleanTastePreferences } = require('../utils/tastePreferences');
 const { logSubscriptionActivity } = require('../utils/subscriptionActivity');
 const { sendAdminPurchaseAlert } = require('../utils/purchaseAlert');
 const { sendCustomerPlanEmail } = require('../utils/planEmails');
-const { findPlanByName, pricePerMealOfPlan } = require('../utils/planCatalog');
+const { findPlanByName, pricePerMealOfPlan, lunchDinnerOfSub } = require('../utils/planCatalog');
 const { findCarbType } = require('../utils/carbTypeCatalog');
 const { activateNextQueuedPlan, promoteQueuedPlanFor } = require('../jobs/mealJobs');
 
@@ -134,7 +134,7 @@ const createAdminSubscription = async (req, res) => {
     const subscription = new Subscription({
       userId,
       plan: planDoc.name,
-      pricePerMeal: pricePerMealOfPlan(planDoc),
+      pricePerMeal: pricePerMealOfPlan(planDoc, lunchDinner),
       lunchMeals,
       dinnerMeals,
       nextDayLunchMeals,
@@ -228,7 +228,7 @@ const updateAdminSubscription = async (req, res) => {
 
     if (nextPlan && nextPlan.name !== sub.plan) {
       sub.plan = nextPlan.name;
-      sub.pricePerMeal = pricePerMealOfPlan(nextPlan);
+      sub.pricePerMeal = pricePerMealOfPlan(nextPlan, lunchDinnerOfSub(sub));
     }
     if (fieldUpdates.carbType !== undefined) sub.carbType = fieldUpdates.carbType;
     if (fieldUpdates.mealType !== undefined) sub.mealType = fieldUpdates.mealType;

@@ -1,10 +1,12 @@
-const { loadAllPlans, DEFAULT_PLANS } = require('./planCatalog');
+const { loadAllPlans, DEFAULT_PLANS, planPrices, lunchDinnerOfSub, pricePerMealOfPlan } = require('./planCatalog');
 
-let pricingByName = Object.fromEntries(DEFAULT_PLANS.map((plan) => [plan.name, { price: plan.price, meals: plan.meals }]));
+const pricingOf = (plan) => ({ price: plan.price, prices: planPrices(plan), meals: plan.meals });
+
+let pricingByName = Object.fromEntries(DEFAULT_PLANS.map((plan) => [plan.name, pricingOf(plan)]));
 
 const refreshPricing = async () => {
   const plans = await loadAllPlans();
-  pricingByName = Object.fromEntries(plans.map((plan) => [plan.name, { price: plan.price, meals: plan.meals }]));
+  pricingByName = Object.fromEntries(plans.map((plan) => [plan.name, pricingOf(plan)]));
 };
 
 const hasRealPayment = (sub) => Boolean(sub.orderId) || Boolean(sub.paymentMethod);
@@ -12,7 +14,7 @@ const hasRealPayment = (sub) => Boolean(sub.orderId) || Boolean(sub.paymentMetho
 const pricePerMealFor = (sub) => {
   if (Number.isFinite(sub.pricePerMeal) && sub.pricePerMeal > 0) return sub.pricePerMeal;
   const pricing = pricingByName[sub.plan];
-  return pricing ? pricing.price / pricing.meals : 0;
+  return pricing ? pricePerMealOfPlan(pricing, lunchDinnerOfSub(sub, pricing)) : 0;
 };
 
 const computeGrossAmount = (sub) => {
