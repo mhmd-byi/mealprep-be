@@ -76,7 +76,7 @@ const matchesFilter = (snapshot, rawFilter) => {
   if (f.plans.length && !f.plans.some((plan) => snapshot.currentPlan.includes(plan))) return false;
   if (f.diets.length && !f.diets.includes(snapshot.diet)) return false;
   if (f.mealSlots.length && !f.mealSlots.includes(snapshot.coverage)) return false;
-  if (f.carbTypes.length && !f.carbTypes.includes(snapshot.carbType)) return false;
+  if (f.carbTypes.length && ![snapshot.carbType, snapshot.dinnerCarbType].some((carb) => carb && f.carbTypes.includes(carb))) return false;
   if (f.pincodes.length && !f.pincodes.includes(snapshot.pincode)) return false;
   if (f.mealsLeft) {
     const total = snapshot.lunchLeft + snapshot.dinnerLeft;
@@ -129,6 +129,7 @@ const buildSnapshot = ({ user, subs, hasDevice, holidayKeys, today, now = Date.n
     currentPlan: current ? current.plan || '' : '',
     diet: current ? current.mealType || '' : '',
     carbType: current ? current.carbType || '' : '',
+    dinnerCarbType: current ? current.dinnerCarbType || '' : '',
     lunchLeft,
     dinnerLeft,
     coverage: coverageOf(lunchLeft, dinnerLeft),
@@ -147,7 +148,7 @@ const loadCustomerSnapshots = async () => {
   const [subscriptions, deviceUserIds, holidayKeys] = await Promise.all([
     Subscription.find(
       { userId: { $in: ids } },
-      'userId plan status mealType carbType lunchMeals dinnerMeals nextDayLunchMeals nextDayDinnerMeals createdAt'
+      'userId plan status mealType carbType dinnerCarbType lunchMeals dinnerMeals nextDayLunchMeals nextDayDinnerMeals createdAt'
     )
       .sort({ createdAt: 1, _id: 1 })
       .lean(),

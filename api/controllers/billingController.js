@@ -29,6 +29,7 @@ const shapeHistoryItem = (subscription) => {
     status: subscription.status,
     mealType: subscription.mealType,
     carbType: subscription.carbType,
+    dinnerCarbType: subscription.dinnerCarbType || '',
     totalMeals: subscription.totalMeals,
     subscriptionStartDate: subscription.subscriptionStartDate,
     createdAt: subscription.createdAt,
@@ -77,12 +78,19 @@ const downloadInvoice = async (req, res) => {
       });
     }
 
-    const [customer, carb] = await Promise.all([User.findById(subscription.userId).lean(), findCarbType(subscription.carbType)]);
+    const hasDinnerCarb = subscription.dinnerCarbType && subscription.dinnerCarbType !== subscription.carbType;
+    const [customer, carb, dinnerCarb] = await Promise.all([
+      User.findById(subscription.userId).lean(),
+      findCarbType(subscription.carbType),
+      hasDinnerCarb ? findCarbType(subscription.dinnerCarbType) : null
+    ]);
+    const lunchCarbName = carb ? carb.name : subscription.carbType || '';
+    const dinnerCarbName = dinnerCarb ? dinnerCarb.name : subscription.dinnerCarbType || '';
     const pdf = await buildInvoicePdf({
       subscription,
       customer: customer || {},
       amount: info.amount,
-      carbLabel: carb ? carb.name : ''
+      carbLabel: hasDinnerCarb ? `Lunch: ${lunchCarbName}, Dinner: ${dinnerCarbName}` : carb ? carb.name : ''
     });
 
     res.set({

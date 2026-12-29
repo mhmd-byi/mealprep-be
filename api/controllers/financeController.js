@@ -275,9 +275,15 @@ const getFinanceDashboard = async (req, res) => {
       const method = paymentMethodOf(sub);
       paymentMethodTotals[method] = (paymentMethodTotals[method] || 0) + 1;
 
-      if (!carbTotals[sub.carbType]) carbTotals[sub.carbType] = { carbType: sub.carbType, meals: 0, count: 0 };
-      carbTotals[sub.carbType].meals += sub.totalMeals;
-      carbTotals[sub.carbType].count += 1;
+      const splitDinner = sub.dinnerCarbType && sub.dinnerCarbType !== sub.carbType;
+      const carbShares = splitDinner
+        ? [[sub.carbType, (sub.totalMeals || 0) / 2], [sub.dinnerCarbType, (sub.totalMeals || 0) / 2]]
+        : [[sub.carbType, sub.totalMeals || 0]];
+      carbShares.forEach(([carbType, meals]) => {
+        if (!carbTotals[carbType]) carbTotals[carbType] = { carbType, meals: 0, count: 0 };
+        carbTotals[carbType].meals += meals;
+        carbTotals[carbType].count += 1;
+      });
     });
 
     newUsers.forEach((u) => {

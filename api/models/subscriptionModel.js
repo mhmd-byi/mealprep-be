@@ -46,6 +46,10 @@ const subscriptionSchema = new Schema(
       type: String,
       required: true
     },
+    dinnerCarbType: {
+      type: String,
+      default: ''
+    },
     paymentId: { type: String },
     // Only set for admin-created subscriptions (Razorpay purchases already
     // carry their own paymentId/orderId and don't need this).

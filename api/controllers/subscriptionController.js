@@ -30,7 +30,7 @@ const { sendCustomerPlanEmail } = require('../utils/planEmails');
 const AlacarteOrder = require('../models/alacarteOrderModel');
 const { markPaid: markAlacarteOrderPaid } = require('../utils/alacarteService');
 const { LUNCH_DINNER_VALUES, loadAllPlans, findPlanByName, quotePlan, pricePerMealOfPlan } = require('../utils/planCatalog');
-const { findCarbType } = require('../utils/carbTypeCatalog');
+const { findCarbType, carbTypeForSlot } = require('../utils/carbTypeCatalog');
 const { evaluateCoupon, reserveCoupon, markCouponUsed } = require('../utils/couponService');
 
 const couponFieldsFromNotes = (notes = {}) => {
@@ -233,6 +233,7 @@ const createSubscription = async (req, res) => {
       nextDayDinnerMeals: mealAdjustment.nextDayDinnerMeals,
       mealType: req.body.mealType || "",
       carbType: req.body.carbType || "",
+      dinnerCarbType: req.body.lunchDinner === 'lunchAndDinner' && req.body.dinnerCarbType !== req.body.carbType ? req.body.dinnerCarbType || '' : '',
       totalMeals: meals,
       allergy: allergy || ""
     });
@@ -589,7 +590,7 @@ const getDeliveredMeals = async (req, res) => {
     const subscriptionIds = [...new Set(deliveredMeals.map((m) => m.subscriptionId.toString()))];
     const [users, subscriptions, prefRows, earliestSubs] = await Promise.all([
       User.find({ _id: { $in: userIds } }, 'firstName lastName email mobile postalAddress mapsUrl role').exec(),
-      Subscription.find({ _id: { $in: subscriptionIds } }, 'userId mealType carbType plan createdAt').exec(),
+      Subscription.find({ _id: { $in: subscriptionIds } }, 'userId mealType carbType dinnerCarbType plan createdAt').exec(),
       MealDietaryPreference.find({ userId: { $in: userIds }, date: parseCalendarDate(date) }).exec(),
       // "New customer" for the delivery label — is this the earliest
       // subscription this user has ever had, not just the delivered one.
@@ -628,7 +629,7 @@ const getDeliveredMeals = async (req, res) => {
         address: user?.postalAddress || '',
         mapsUrl: user?.mapsUrl || '',
         dietaryType: resolveDietaryType(meal, sub),
-        carbType: sub?.carbType || '',
+        carbType: carbTypeForSlot(sub, meal.mealType),
         plan: sub?.plan || '',
         isNewCustomer: sub ? earliestSubIdByUser.get(meal.userId.toString()) === sub._id.toString() : false,
         date: meal.date,
@@ -1026,7 +1027,7 @@ const getUserForMealDelivery = async (req, res) => {
       dietaryPreference: subscription.mealType === 'both'
         ? (prefMap.get(subscription.userId._id.toString()) || 'veg')
         : subscription.mealType,
-      carbType: subscription.carbType || '',
+      carbType: carbTypeForSlot(subscription, mealType),
       plan: subscription.plan || '',
       allergy: subscription.allergy || '',
       spiceLevel: subscription.spiceLevel || '',
@@ -1048,7 +1049,7 @@ const getUserForMealDelivery = async (req, res) => {
 
 const createRazorpayOrder = async (req, res) => {
   try {
-    const { plan: requestedPlan, userId, carbType, mealType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences, couponCode } = req.body;
+    const { plan: requestedPlan, userId, carbType, dinnerCarbType, mealType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences, couponCode } = req.body;
 
     let buyer = null;
     if (couponCode) {
@@ -1070,6 +1071,14 @@ const createRazorpayOrder = async (req, res) => {
     if (!carbTypeDoc) {
       return res.status(400).json({ message: 'Choose one of the available carb types.' });
     }
+    let dinnerCarbSlug = '';
+    if (lunchDinner === 'lunchAndDinner' && dinnerCarbType && dinnerCarbType !== carbTypeDoc.slug) {
+      const dinnerCarbDoc = await findCarbType(dinnerCarbType, { activeOnly: true });
+      if (!dinnerCarbDoc) {
+        return res.status(400).json({ message: 'Choose one of the available carb types for dinner.' });
+      }
+      if (dinnerCarbDoc.slug !== carbTypeDoc.slug) dinnerCarbSlug = dinnerCarbDoc.slug;
+    }
     const { price, meals } = quotePlan(plan, lunchDinner);
     const taste = await cleanTastePreferences({ spiceLevel, flavourPreferences });
 
@@ -1090,6 +1099,7 @@ const createRazorpayOrder = async (req, res) => {
         plan: plan.name,
         meals: meals,
         carbType: carbTypeDoc.slug,
+        ...(dinnerCarbSlug ? { dinnerCarbType: dinnerCarbSlug } : {}),
         mealType: mealType,
         lunchDinner: lunchDinner,
         mealStartDate,
@@ -1217,6 +1227,7 @@ const verifyPayment = async (req, res) => {
       totalMeals: mealCount,
       mealType,
       carbType,
+      dinnerCarbType: lunchDinner === 'lunchAndDinner' ? paidNotes.dinnerCarbType || '' : '',
       paymentId: razorpay_payment_id,
       orderId: razorpay_order_id,
       allergy: allergy || '',
@@ -1376,7 +1387,7 @@ const handleRazorpayWebhook = async (req, res) => {
         return res.status(200).send('No notes found');
       }
 
-      const { userId, plan, meals, mealType, carbType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences } = notes;
+      const { userId, plan, meals, mealType, carbType, dinnerCarbType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences } = notes;
 
       // A purchase only queues if it overlaps an already-active plan's meal-type
       // coverage (see purchaseOverlapsActiveSubs) — a non-overlapping purchase
@@ -1419,6 +1430,7 @@ const handleRazorpayWebhook = async (req, res) => {
         totalMeals: mealCount,
         mealType,
         carbType,
+        dinnerCarbType: lunchDinner === 'lunchAndDinner' ? dinnerCarbType || '' : '',
         paymentId: payment.id,
         orderId,
         allergy: allergy || '',

@@ -33,7 +33,7 @@ const sendAdminPurchaseAlert = async (subscription, lunchDinner, isQueued, { man
         `Plan: ${subscription.plan}\n` +
         `Meals Total: ${subscription.totalMeals}\n` +
         `Meal Type: ${subscription.mealType}\n` +
-        `Carb Type: ${subscription.carbType}\n` +
+        `Carb Type: ${subscription.dinnerCarbType && subscription.dinnerCarbType !== subscription.carbType ? `Lunch ${subscription.carbType}, Dinner ${subscription.dinnerCarbType}` : subscription.carbType}\n` +
         `Preference: ${LUNCH_DINNER_LABELS[lunchDinner] || lunchDinner}\n` +
         `Start Date: ${calendarDateKey(subscription.subscriptionStartDate)}\n` +
         `Allergies / Note: ${subscription.allergy || 'None'}\n` +

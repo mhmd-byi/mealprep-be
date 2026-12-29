@@ -129,4 +129,19 @@ const findCarbType = async (slug, { activeOnly = false } = {}) => {
   return all.find((item) => item.slug === wanted && (!activeOnly || item.isActive !== false)) || null;
 };
 
-module.exports = { DEFAULT_CARB_TYPES, MACRO_KEYS, GOAL_KEYS, GOAL_LABELS, goalsOf, shapeCarbType, loadAllCarbTypes, findCarbType };
+const carbTypeForSlot = (sub, slot) => (slot === 'dinner' && sub && sub.dinnerCarbType ? sub.dinnerCarbType : (sub && sub.carbType) || '');
+
+const carbTypesOfSub = (sub) => [...new Set([sub && sub.carbType, sub && sub.dinnerCarbType].filter(Boolean))];
+
+module.exports = {
+  DEFAULT_CARB_TYPES,
+  MACRO_KEYS,
+  GOAL_KEYS,
+  GOAL_LABELS,
+  goalsOf,
+  shapeCarbType,
+  loadAllCarbTypes,
+  findCarbType,
+  carbTypeForSlot,
+  carbTypesOfSub
+};

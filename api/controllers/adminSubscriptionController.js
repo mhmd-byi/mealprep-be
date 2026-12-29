@@ -30,6 +30,7 @@ const snapshot = (sub) => ({
   status: sub.status,
   mealType: sub.mealType,
   carbType: sub.carbType,
+  dinnerCarbType: sub.dinnerCarbType || '',
   allergy: sub.allergy,
   spiceLevel: sub.spiceLevel,
   flavourPreferences: [...(sub.flavourPreferences || [])],
@@ -68,7 +69,7 @@ const createAdminSubscription = async (req, res) => {
     if (!admin) return;
 
     const {
-      userId, plan, totalMeals, lunchDinner, mealType, carbType,
+      userId, plan, totalMeals, lunchDinner, mealType, carbType, dinnerCarbType,
       subscriptionStartDate, mealStartDate, allergy, spiceLevel, flavourPreferences, paymentMethod, paymentId, reason, clientType
     } = req.body;
 
@@ -87,6 +88,14 @@ const createAdminSubscription = async (req, res) => {
     const carbTypeDoc = await findCarbType(carbType);
     if (!carbTypeDoc) {
       return res.status(400).json({ message: 'Choose one of the existing carb types.' });
+    }
+    let dinnerCarbSlug = '';
+    if (lunchDinner === 'lunchAndDinner' && dinnerCarbType && dinnerCarbType !== carbTypeDoc.slug) {
+      const dinnerCarbDoc = await findCarbType(dinnerCarbType);
+      if (!dinnerCarbDoc) {
+        return res.status(400).json({ message: 'Choose one of the existing carb types for dinner.' });
+      }
+      if (dinnerCarbDoc.slug !== carbTypeDoc.slug) dinnerCarbSlug = dinnerCarbDoc.slug;
     }
     if (!VALID_LUNCH_DINNER.includes(lunchDinner)) {
       return res.status(400).json({ message: `lunchDinner must be one of: ${VALID_LUNCH_DINNER.join(', ')}` });
@@ -142,6 +151,7 @@ const createAdminSubscription = async (req, res) => {
       totalMeals: mealCount,
       mealType,
       carbType: carbTypeDoc.slug,
+      dinnerCarbType: dinnerCarbSlug,
       subscriptionStartDate: parseCalendarDate(subscriptionStartDate),
       mealStartDate: mealStartDate || subscriptionStartDate,
       allergy: allergy || '',
@@ -200,6 +210,14 @@ const updateAdminSubscription = async (req, res) => {
     if (fieldUpdates.plan !== undefined && !nextPlan) {
       return res.status(400).json({ message: 'Choose one of the existing plans.' });
     }
+    if (
+      fieldUpdates.dinnerCarbType !== undefined &&
+      fieldUpdates.dinnerCarbType &&
+      fieldUpdates.dinnerCarbType !== sub.dinnerCarbType &&
+      !(await findCarbType(fieldUpdates.dinnerCarbType))
+    ) {
+      return res.status(400).json({ message: 'Choose one of the existing carb types for dinner.' });
+    }
     if (fieldUpdates.carbType !== undefined && fieldUpdates.carbType !== sub.carbType && !(await findCarbType(fieldUpdates.carbType))) {
       return res.status(400).json({ message: 'Choose one of the existing carb types.' });
     }
@@ -231,6 +249,11 @@ const updateAdminSubscription = async (req, res) => {
       sub.pricePerMeal = pricePerMealOfPlan(nextPlan, lunchDinnerOfSub(sub));
     }
     if (fieldUpdates.carbType !== undefined) sub.carbType = fieldUpdates.carbType;
+    if (fieldUpdates.dinnerCarbType !== undefined) {
+      sub.dinnerCarbType = fieldUpdates.dinnerCarbType && fieldUpdates.dinnerCarbType !== sub.carbType ? fieldUpdates.dinnerCarbType : '';
+    } else if (fieldUpdates.carbType !== undefined && sub.dinnerCarbType === sub.carbType) {
+      sub.dinnerCarbType = '';
+    }
     if (fieldUpdates.mealType !== undefined) sub.mealType = fieldUpdates.mealType;
     if (fieldUpdates.allergy !== undefined) sub.allergy = fieldUpdates.allergy;
     if (fieldUpdates.spiceLevel !== undefined || fieldUpdates.flavourPreferences !== undefined) {
