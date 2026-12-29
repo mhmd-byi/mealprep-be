@@ -3,6 +3,7 @@ const User = require('../models/userModel');
 const Meal = require('../models/mealModel');
 const MealLibraryItem = require('../models/mealLibraryItemModel');
 const MealCategory = require('../models/mealCategoryModel');
+const { TAG_FIELDS, cleanTagList } = require('../utils/mealTags');
 const CustomiseMeal = require('../models/customiseMealModel');
 const Activity = require('../models/activityModel');
 const { sendWhatsAppMessage } = require('../utils/sendWhatsApp');
@@ -56,6 +57,9 @@ const withCleanDetails = (items) =>
     if (nutrition) plain.nutrition = nutrition;
     else delete plain.nutrition;
     plain.tags = cleanTags(plain.tags);
+    TAG_FIELDS.forEach((field) => {
+      plain[field] = cleanTagList(plain[field]);
+    });
     const category = cleanCategory(plain.category);
     if (category) plain.category = category;
     else delete plain.category;
@@ -124,7 +128,12 @@ const fillFromLibrary = async (meals) => {
   const missing = new Set();
   meals.forEach((meal) =>
     (meal.items || []).forEach((item) => {
-      const incomplete = !item.imageUrl || !cleanNutrition(item.nutrition) || cleanTags(item.tags).length === 0 || !cleanCategory(item.category);
+      const incomplete =
+        !item.imageUrl ||
+        !cleanNutrition(item.nutrition) ||
+        cleanTags(item.tags).length === 0 ||
+        !cleanCategory(item.category) ||
+        TAG_FIELDS.some((field) => cleanTagList(item[field]).length === 0);
       if (item.name && incomplete) {
         missing.add(item.name.trim());
       }
@@ -132,7 +141,7 @@ const fillFromLibrary = async (meals) => {
   );
   if (missing.size === 0) return meals;
 
-  const library = await MealLibraryItem.find({ name: { $in: [...missing] } }, { name: 1, imageUrl: 1, nutrition: 1, tags: 1, category: 1 })
+  const library = await MealLibraryItem.find({ name: { $in: [...missing] } }, { name: 1, imageUrl: 1, nutrition: 1, tags: 1, category: 1, cuisines: 1, cookingStyles: 1, dishTypes: 1 })
     .collation({ locale: 'en', strength: 2 })
     .lean();
   const libraryByName = new Map(library.map((entry) => [entry.name.trim().toLowerCase(), entry]));
@@ -155,6 +164,11 @@ const fillFromLibrary = async (meals) => {
         const category = cleanCategory(entry.category);
         if (category) item.category = category;
       }
+      TAG_FIELDS.forEach((field) => {
+        if (cleanTagList(item[field]).length > 0) return;
+        const values = cleanTagList(entry[field]);
+        if (values.length > 0) item[field] = values;
+      });
     })
   );
   return meals;

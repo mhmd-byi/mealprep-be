@@ -29,6 +29,7 @@ const financeRoutes = require('./api/routes/financeRoutes');
 const mealCategoryRoutes = require('./api/routes/mealCategoryRoutes');
 const mealLibraryRoutes = require('./api/routes/mealLibraryRoutes');
 const tasteOptionRoutes = require('./api/routes/tasteOptionRoutes');
+const mealTagOptionRoutes = require('./api/routes/mealTagOptionRoutes');
 const professionOptionRoutes = require('./api/routes/professionOptionRoutes');
 const noteRoutes = require('./api/routes/noteRoutes');
 const feedbackRoutes = require('./api/routes/feedbackRoutes');
@@ -100,6 +101,7 @@ financeRoutes.financeRoutes(app); // register finance dashboard routes
 mealCategoryRoutes.mealCategoryRoutes(app); // register meal category management routes
 mealLibraryRoutes.mealLibraryRoutes(app); // register meal library routes
 tasteOptionRoutes.tasteOptionRoutes(app); // register taste preference option routes
+mealTagOptionRoutes.mealTagOptionRoutes(app);
 professionOptionRoutes.professionOptionRoutes(app); // register profession option routes
 noteRoutes.noteRoutes(app); // register notes and note category routes
 feedbackRoutes.feedbackRoutes(app); // register customer feedback route

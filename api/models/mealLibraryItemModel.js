@@ -44,6 +44,9 @@ const mealLibraryItemSchema = new Schema(
     },
     addOns: [addOnSchema],
     tags: [{ type: String, trim: true }],
+    cuisines: [{ type: String, trim: true }],
+    cookingStyles: [{ type: String, trim: true }],
+    dishTypes: [{ type: String, trim: true }],
     status: { type: String, enum: ['active', 'inactive'], default: 'active' }
   },
   {

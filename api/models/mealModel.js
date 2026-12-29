@@ -14,7 +14,10 @@ const mealItemSchema = new Schema({
     carbs: { type: Number },
     fat: { type: Number }
   },
-  tags: [{ type: String, trim: true }]
+  tags: [{ type: String, trim: true }],
+  cuisines: [{ type: String, trim: true }],
+  cookingStyles: [{ type: String, trim: true }],
+  dishTypes: [{ type: String, trim: true }]
 });
 
 const mealSchema = new Schema(

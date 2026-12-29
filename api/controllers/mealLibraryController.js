@@ -1,5 +1,14 @@
 const MealLibraryItem = require('../models/mealLibraryItemModel');
 const { requireAdmin } = require('../utils/requireAdmin');
+const { TAG_FIELDS, cleanTagList } = require('../utils/mealTags');
+
+const withCleanTagGroups = (body) => {
+  const cleaned = { ...body };
+  TAG_FIELDS.forEach((field) => {
+    if (field in cleaned) cleaned[field] = cleanTagList(cleaned[field]);
+  });
+  return cleaned;
+};
 
 const getMealLibraryItems = async (req, res) => {
   try {
@@ -33,7 +42,7 @@ const createMealLibraryItem = async (req, res) => {
       return res.status(400).json({ message: `Missing required fields: ${missing.join(', ')}` });
     }
 
-    const item = await MealLibraryItem.create(req.body);
+    const item = await MealLibraryItem.create(withCleanTagGroups(req.body));
     res.status(201).json(item);
   } catch (error) {
     console.error('Error creating meal library item:', error);
@@ -47,7 +56,7 @@ const updateMealLibraryItem = async (req, res) => {
     if (!admin) return;
 
     const { itemId } = req.params;
-    const updated = await MealLibraryItem.findByIdAndUpdate(itemId, req.body, { new: true, runValidators: true });
+    const updated = await MealLibraryItem.findByIdAndUpdate(itemId, withCleanTagGroups(req.body), { new: true, runValidators: true });
     if (!updated) {
       return res.status(404).json({ message: 'Meal library item not found.' });
     }
