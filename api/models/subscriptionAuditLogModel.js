@@ -3,15 +3,28 @@ const Schema = mongoose.Schema;
 
 const subscriptionAuditLogSchema = new Schema(
   {
+    actor: { type: String, enum: ['admin', 'customer'], default: 'admin' },
     adminId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Users',
-      required: true
+      required: function () {
+        return this.actor !== 'customer';
+      }
     },
     // Snapshot admin identity at the time of the action, so the log stays
     // readable even if the admin's account is later renamed or removed.
-    adminName: { type: String, required: true },
-    adminEmail: { type: String, required: true },
+    adminName: {
+      type: String,
+      required: function () {
+        return this.actor !== 'customer';
+      }
+    },
+    adminEmail: {
+      type: String,
+      required: function () {
+        return this.actor !== 'customer';
+      }
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Users',
