@@ -33,6 +33,7 @@ const mealTagOptionRoutes = require('./api/routes/mealTagOptionRoutes');
 const walletRoutes = require('./api/routes/walletRoutes');
 const dashboardBannerRoutes = require('./api/routes/dashboardBannerRoutes');
 const inventoryRoutes = require('./api/routes/inventoryRoutes');
+const labelRoutes = require('./api/routes/labelRoutes');
 const professionOptionRoutes = require('./api/routes/professionOptionRoutes');
 const noteRoutes = require('./api/routes/noteRoutes');
 const feedbackRoutes = require('./api/routes/feedbackRoutes');
@@ -108,6 +109,7 @@ mealTagOptionRoutes.mealTagOptionRoutes(app);
 walletRoutes.walletRoutes(app);
 dashboardBannerRoutes.dashboardBannerRoutes(app);
 inventoryRoutes.inventoryRoutes(app);
+labelRoutes.labelRoutes(app);
 professionOptionRoutes.professionOptionRoutes(app); // register profession option routes
 noteRoutes.noteRoutes(app); // register notes and note category routes
 feedbackRoutes.feedbackRoutes(app); // register customer feedback route
