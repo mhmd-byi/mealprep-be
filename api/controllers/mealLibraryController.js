@@ -1,4 +1,5 @@
 const MealLibraryItem = require('../models/mealLibraryItemModel');
+const DishRecipe = require('../models/dishRecipeModel');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { TAG_FIELDS, cleanTagList } = require('../utils/mealTags');
 
@@ -77,6 +78,7 @@ const deleteMealLibraryItem = async (req, res) => {
     if (!deleted) {
       return res.status(404).json({ message: 'Meal library item not found.' });
     }
+    await DishRecipe.deleteOne({ libraryItemId: deleted._id });
     res.json({ message: 'Meal library item deleted successfully.' });
   } catch (error) {
     console.error('Error deleting meal library item:', error);

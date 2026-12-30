@@ -17,7 +17,8 @@ const mealItemSchema = new Schema({
   tags: [{ type: String, trim: true }],
   cuisines: [{ type: String, trim: true }],
   cookingStyles: [{ type: String, trim: true }],
-  dishTypes: [{ type: String, trim: true }]
+  dishTypes: [{ type: String, trim: true }],
+  libraryItemId: { type: Schema.Types.ObjectId, ref: 'MealLibraryItem' }
 });
 
 const mealSchema = new Schema(

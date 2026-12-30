@@ -16,6 +16,7 @@ const {
   calendarDateRangeUTC
 } = require('../utils/dateUtils');
 const { getMealCoverage } = require('../controllers/subscriptionController');
+const { inventoryIsSetUp, recordStockUsage } = require('../utils/inventory');
 
 // Set timezone for cron jobs
 const TIMEZONE = IST_ZONE; // UTC+05:30 (Indian Standard Time)
@@ -183,6 +184,16 @@ async function subtractMealBalance(mealType) {
     } catch (error) {
       console.error(`Error logging ${mealType} deliveries:`, error);
     }
+  }
+}
+
+async function recordUsageAfterDelivery(mealType) {
+  try {
+    if (!(await inventoryIsSetUp())) return;
+    await recordStockUsage(calendarDateKey(todayCalendarDateUTC()), mealType);
+    console.log(`Recorded ${mealType} stock usage`);
+  } catch (error) {
+    console.error(`Error recording ${mealType} stock usage:`, error);
   }
 }
 
@@ -373,6 +384,7 @@ cron.schedule('45 10 * * 1-6', async () => {
     return;
   }
   await subtractMealBalance('lunch');
+  await recordUsageAfterDelivery('lunch');
   // After deducting, activate any queued plans for users whose active plan just hit 0
   await activateNextQueuedPlan();
   console.log(`Subtracted lunch balances and checked queued plans at 10:45 AM IST`);
@@ -387,6 +399,7 @@ cron.schedule('45 16 * * 1-6', async () => {
     return;
   }
   await subtractMealBalance('dinner');
+  await recordUsageAfterDelivery('dinner');
   // After deducting, activate any queued plans for users whose active plan just hit 0
   await activateNextQueuedPlan();
   console.log(`Subtracted dinner balances and checked queued plans at 4:45 PM IST`);
@@ -399,5 +412,6 @@ module.exports = {
   activateNextQueuedPlan,
   promoteQueuedPlanFor,
   transferNextDayMeals,
-  isHoliday
+  isHoliday,
+  recordUsageAfterDelivery
 };

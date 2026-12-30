@@ -554,7 +554,8 @@ const cleanMenuItems = (items) => {
     weight: text(item && item.weight, 60) || '1 serving',
     type: text(item && item.type, 20) || 'veg',
     description: text(item && item.description, 500),
-    imageUrl: text(item && item.imageUrl, 500)
+    imageUrl: text(item && item.imageUrl, 500),
+    libraryItemId: item && isObjectId(item.libraryItemId) ? String(item.libraryItemId) : undefined
   }));
   if (prepared.some((item) => !item.name)) return { error: 'Every dish needs a name.' };
   return { value: withCleanDetails(prepared).map(({ _id, ...item }) => item) };
