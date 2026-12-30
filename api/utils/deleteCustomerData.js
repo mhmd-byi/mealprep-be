@@ -18,6 +18,8 @@ const ConfirmMobileOtp = require('../models/confirmMobileOtp');
 const { deleteImageByUrl } = require('./s3Storage');
 const WalletTransaction = require('../models/walletTransactionModel');
 const Referral = require('../models/referralModel');
+const CustomerLabel = require('../models/customerLabelModel');
+const LabelEdit = require('../models/labelEditModel');
 
 const countOf = (result) => (result && (result.deletedCount ?? result.nModified ?? result.modifiedCount)) || 0;
 
@@ -44,6 +46,8 @@ const deleteCustomerData = async (user) => {
     userNotifications: UserNotification.deleteMany({ userId }),
     notificationAudiences: Notification.updateMany({ 'filter.userIds': idText }, { $pull: { 'filter.userIds': idText } }),
     customerNotes: Note.deleteMany({ customerId: userId }),
+    customerLabels: CustomerLabel.deleteMany({ userId }),
+    labelEdits: LabelEdit.deleteMany({ userId }),
     mobileOtps: user.mobile ? ConfirmMobileOtp.deleteMany({ mobileNumber: user.mobile }) : Promise.resolve(null)
   };
 
