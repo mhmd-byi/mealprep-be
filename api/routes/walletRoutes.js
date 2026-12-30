@@ -9,6 +9,10 @@ const walletRoutes = function(app) {
   app.route('/admin/wallet-summary').get(wallet.walletSummary);
   app.route('/admin/wallet/:userId').get(wallet.getCustomerWallet);
   app.route('/admin/wallet/:userId/adjust').post(wallet.adjustCustomerWallet);
+  app.route('/admin/wallet/:userId/payout').post(wallet.payoutCustomerWallet);
+  app.route('/admin/wallet-balances').get(wallet.listWalletBalances);
+  app.route('/admin/wallet-payouts').get(wallet.listPayouts);
+  app.route('/admin/wallet-payouts/:id/undo').post(wallet.undoPayout);
 };
 
 module.exports = {

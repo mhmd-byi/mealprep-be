@@ -18,8 +18,15 @@ const walletBalance = async (userId) => {
   return round2(row ? row.total : 0);
 };
 
-const walletHistory = (userId, limit = 50) =>
-  WalletTransaction.find({ userId: toObjectId(userId), status: 'posted' }).sort({ createdAt: -1, _id: -1 }).limit(limit).lean();
+const walletHistory = (userId, limit = 50, { forCustomer = false } = {}) =>
+  WalletTransaction.find({
+    userId: toObjectId(userId),
+    status: 'posted',
+    ...(forCustomer ? { kind: { $nin: WalletTransaction.HIDDEN_FROM_CUSTOMER } } : {})
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit)
+    .lean();
 
 const postTransaction = ({ userId, amount, kind, note = '', ...refs }) =>
   WalletTransaction.create({ userId, amount: round2(amount), kind, status: 'posted', note: String(note).slice(0, 200), ...refs });
@@ -72,6 +79,34 @@ const refundWalletUse = async (subscription) => {
   });
 };
 
+const PAYOUT_METHODS = ['UPI', 'Bank Transfer', 'Cash'];
+
+const payableBalance = async (userId) => {
+  const [row] = await WalletTransaction.aggregate([
+    { $match: { userId: toObjectId(userId), $or: [{ status: 'posted' }, { status: 'held', expiresAt: { $gt: new Date() } }] } },
+    { $group: { _id: null, total: { $sum: '$amount' } } }
+  ]);
+  return round2(row ? row.total : 0);
+};
+
+const cleanPayout = ({ amount, paymentMethod, reference, reason }) => {
+  const value = round2(amount);
+  if (!Number.isFinite(value) || value <= 0 || value > MAX_ADJUSTMENT) {
+    return { error: `Enter an amount above ₹0, up to ₹${MAX_ADJUSTMENT}.` };
+  }
+  if (!PAYOUT_METHODS.includes(paymentMethod)) return { error: `Choose how you paid: ${PAYOUT_METHODS.join(', ')}.` };
+  const note = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+  if (!note) return { error: 'Add a reason for the payout. It goes in the Audit Log.' };
+  return {
+    value: {
+      amount: value,
+      paymentMethod,
+      reference: typeof reference === 'string' ? reference.trim().slice(0, 60) : '',
+      reason: note
+    }
+  };
+};
+
 const cleanAdjustment = ({ amount, reason }) => {
   const value = round2(amount);
   if (!Number.isFinite(value) || value === 0 || Math.abs(value) > MAX_ADJUSTMENT) {
@@ -93,5 +128,8 @@ module.exports = {
   reserveWallet,
   captureWallet,
   refundWalletUse,
-  cleanAdjustment
+  cleanAdjustment,
+  PAYOUT_METHODS,
+  payableBalance,
+  cleanPayout
 };
