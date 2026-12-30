@@ -573,6 +573,8 @@ const getCancelledMeals = async (req, res) => {
 // counts and can't answer "what happened on a day that's already passed."
 const getDeliveredMeals = async (req, res) => {
   try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
     const { date } = req.query;
 
     if (!date) {
@@ -947,6 +949,8 @@ const getDietaryStockReport = async (req, res) => {
 
 const getUserForMealDelivery = async (req, res) => {
   try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
     const { date, mealType } = req.query;
 
     if (!date) {
