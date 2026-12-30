@@ -17,14 +17,19 @@ const subscriptionAuditLogSchema = new Schema(
       ref: 'Users',
       required: true
     },
+    customerName: { type: String },
+    customerEmail: { type: String },
+    customerMobile: { type: String },
     subscriptionId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Subscription',
-      required: true
+      required: function () {
+        return this.action !== 'delete_account';
+      }
     },
     action: {
       type: String,
-      enum: ['create', 'update', 'cancel'],
+      enum: ['create', 'update', 'cancel', 'delete_account'],
       required: true
     },
     reason: {

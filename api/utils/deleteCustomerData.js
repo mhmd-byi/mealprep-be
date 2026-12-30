@@ -28,7 +28,7 @@ const deleteCustomerData = async (user) => {
 
   const steps = {
     subscriptions: Subscription.deleteMany({ userId }),
-    subscriptionAuditLogs: SubscriptionAuditLog.deleteMany({ userId }),
+    subscriptionAuditLogs: SubscriptionAuditLog.deleteMany({ userId, action: { $ne: 'delete_account' } }),
     alacarteOrders: AlacarteOrder.deleteMany({ userId }),
     couponRedemptions: CouponRedemption.deleteMany({ userId }),
     walletTransactions: WalletTransaction.deleteMany({ userId }),

@@ -22,6 +22,8 @@ const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { logAccountCreated } = require('../utils/accountActivity');
 const { deleteCustomerData } = require('../utils/deleteCustomerData');
+const SubscriptionAuditLog = require('../models/subscriptionAuditLogModel');
+const { walletBalance } = require('../utils/wallet');
 const { createRateLimiter, clientIp } = require('../utils/rateLimiter');
 const { getReferralSettings, findReferrerByCode, attachReferral, normalizeCode } = require('../utils/referrals');
 require('dotenv').config();
@@ -513,9 +515,44 @@ const deleteUser = async function (req, res) {
       return res.status(403).json({ message: 'Only customer accounts can be deleted.' });
     }
 
+    const deletedByAdmin = !caller._id.equals(target._id);
+    let auditLog = null;
+    if (deletedByAdmin) {
+      const reason = req.body && typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+      if (!reason) {
+        return res.status(400).json({ message: 'Add a reason for deleting this account.' });
+      }
+      const [openSubs, balance] = await Promise.all([
+        Subscription.find(
+          { userId: target._id, status: { $in: ['active', 'queued'] } },
+          'plan status lunchMeals dinnerMeals nextDayLunchMeals nextDayDinnerMeals'
+        ).lean(),
+        walletBalance(target._id)
+      ]);
+      const mealsLeft = openSubs.reduce(
+        (sum, sub) => sum + (sub.lunchMeals || 0) + (sub.dinnerMeals || 0) + (sub.nextDayLunchMeals || 0) + (sub.nextDayDinnerMeals || 0),
+        0
+      );
+      auditLog = await SubscriptionAuditLog.create({
+        adminId: caller._id,
+        adminName: `${caller.firstName || ''} ${caller.lastName || ''}`.trim() || caller.email || 'Admin',
+        adminEmail: caller.email || 'unknown',
+        userId: target._id,
+        customerName: `${target.firstName || ''} ${target.lastName || ''}`.trim(),
+        customerEmail: target.email || '',
+        customerMobile: target.mobile || '',
+        action: 'delete_account',
+        reason,
+        before: { mealsLeft, walletBalance: balance, openPlans: openSubs.map((sub) => `${sub.plan} (${sub.status})`) },
+        after: null
+      });
+    }
+
     const removed = await deleteCustomerData(target);
-    const by = caller._id.equals(target._id) ? 'the customer' : `admin ${caller._id}`;
-    console.log(`Account ${target._id} deleted by ${by}:`, JSON.stringify(removed));
+    if (auditLog) {
+      await SubscriptionAuditLog.updateOne({ _id: auditLog._id }, { $set: { after: { removed } } });
+    }
+    console.log(`Account ${target._id} deleted by ${deletedByAdmin ? `admin ${caller._id}` : 'the customer'}:`, JSON.stringify(removed));
     res.json({ message: 'Account deleted.', removed });
   } catch (error) {
     console.error('Error deleting account:', error);
