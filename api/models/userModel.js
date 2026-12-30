@@ -103,6 +103,13 @@ const userSchema = new Schema({
     type: macroProfileSchema,
     default: undefined
   },
+  referralCode: {
+    type: String,
+    unique: true,
+    sparse: true,
+    uppercase: true,
+    trim: true
+  },
   notificationPrefs: {
     announcements: {
       type: Boolean,

@@ -23,6 +23,7 @@ const { requireAdmin } = require('../utils/requireAdmin');
 const { logAccountCreated } = require('../utils/accountActivity');
 const { deleteCustomerData } = require('../utils/deleteCustomerData');
 const { createRateLimiter, clientIp } = require('../utils/rateLimiter');
+const { getReferralSettings, findReferrerByCode, attachReferral, normalizeCode } = require('../utils/referrals');
 require('dotenv').config();
 
 const HIDDEN_USER_FIELDS = '-password -confirmPassword -resetPasswordToken -resetPasswordExpires -resetLink';
@@ -146,8 +147,21 @@ const createUser = async function (req, res) {
     if (maps.error) {
       throw new ApiError(maps.error, 400);
     }
+    const signupFields = { ...req.body };
+    ['referralCode', 'macroProfile', 'role', 'resetPasswordToken', 'resetPasswordExpires', 'resetLink'].forEach((field) => delete signupFields[field]);
+    const referralCode = normalizeCode(req.body.referralCode);
+    let useReferral = false;
+    if (referralCode) {
+      const referralSettings = await getReferralSettings();
+      if (referralSettings.enabled) {
+        if (!(await findReferrerByCode(referralCode))) {
+          throw new ApiError("That referral code isn't valid. Check it, or leave it empty.", 400);
+        }
+        useReferral = true;
+      }
+    }
     const newUser = new User({
-      ...req.body,
+      ...signupFields,
       ...profile.value,
       mapsUrl: maps.value,
       role: 'user'
@@ -159,6 +173,11 @@ const createUser = async function (req, res) {
       const tokens = await generateAuthTokens(user, { longSession: isMobileClient(req) });
       const userData = { user, tokens };
       await logAccountCreated(user._id);
+      if (useReferral) {
+        attachReferral({ referee: user, code: referralCode }).catch((referralError) =>
+          console.error('Could not attach the referral code:', referralError.message)
+        );
+      }
       sendWhatsAppMessage({
         campaignEnvVar: 'AISENSY_WELCOME_CAMPAIGN',
         mobileNumber: user.mobile,

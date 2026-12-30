@@ -16,6 +16,8 @@ const Notification = require('../models/notificationModel');
 const Note = require('../models/noteModel');
 const ConfirmMobileOtp = require('../models/confirmMobileOtp');
 const { deleteImageByUrl } = require('./s3Storage');
+const WalletTransaction = require('../models/walletTransactionModel');
+const Referral = require('../models/referralModel');
 
 const countOf = (result) => (result && (result.deletedCount ?? result.nModified ?? result.modifiedCount)) || 0;
 
@@ -29,6 +31,8 @@ const deleteCustomerData = async (user) => {
     subscriptionAuditLogs: SubscriptionAuditLog.deleteMany({ userId }),
     alacarteOrders: AlacarteOrder.deleteMany({ userId }),
     couponRedemptions: CouponRedemption.deleteMany({ userId }),
+    walletTransactions: WalletTransaction.deleteMany({ userId }),
+    referrals: Referral.deleteMany({ $or: [{ referrerId: userId }, { refereeId: userId }] }),
     couponCustomerLists: Coupon.updateMany({ customerIds: userId }, { $pull: { customerIds: userId } }),
     mealDeliveries: MealDelivery.deleteMany({ userId }),
     mealCancellations: MealCancellation.deleteMany({ userId }),

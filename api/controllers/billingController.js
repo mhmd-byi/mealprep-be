@@ -30,6 +30,8 @@ const shapeHistoryItem = (subscription) => {
     mealType: subscription.mealType,
     carbType: subscription.carbType,
     dinnerCarbType: subscription.dinnerCarbType || '',
+    walletUsed: subscription.walletUsed || 0,
+    couponDiscount: subscription.couponDiscount || 0,
     totalMeals: subscription.totalMeals,
     subscriptionStartDate: subscription.subscriptionStartDate,
     createdAt: subscription.createdAt,

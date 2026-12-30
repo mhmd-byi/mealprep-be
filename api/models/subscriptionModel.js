@@ -62,6 +62,7 @@ const subscriptionSchema = new Schema(
     listPrice: { type: Number, default: null },
     couponCode: { type: String, default: '' },
     couponDiscount: { type: Number, default: 0 },
+    walletUsed: { type: Number, default: 0 },
     endedAt: { type: Date, default: null },
     endedAtEstimated: { type: Boolean, default: false },
     refundId: { type: String },

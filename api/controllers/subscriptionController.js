@@ -31,7 +31,16 @@ const AlacarteOrder = require('../models/alacarteOrderModel');
 const { markPaid: markAlacarteOrderPaid } = require('../utils/alacarteService');
 const { LUNCH_DINNER_VALUES, loadAllPlans, findPlanByName, quotePlan, pricePerMealOfPlan } = require('../utils/planCatalog');
 const { findCarbType, carbTypeForSlot } = require('../utils/carbTypeCatalog');
+const { walletBalance, walletUseFor, reserveWallet, releaseUserHolds, captureWallet, refundWalletUse, round2 } = require('../utils/wallet');
+const { rewardReferral, reverseReferral } = require('../utils/referrals');
 const { evaluateCoupon, reserveCoupon, markCouponUsed } = require('../utils/couponService');
+
+const walletFieldsFromNotes = (notes = {}) => {
+  const walletUsed = Number(notes.walletUsed);
+  if (!Number.isFinite(walletUsed) || walletUsed <= 0) return {};
+  const listPrice = Number(notes.listPrice);
+  return { walletUsed: round2(walletUsed), ...(Number.isFinite(listPrice) ? { listPrice } : {}) };
+};
 
 const couponFieldsFromNotes = (notes = {}) => {
   const couponDiscount = Number(notes.couponDiscount);
@@ -1049,14 +1058,14 @@ const getUserForMealDelivery = async (req, res) => {
 
 const createRazorpayOrder = async (req, res) => {
   try {
-    const { plan: requestedPlan, userId, carbType, dinnerCarbType, mealType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences, couponCode } = req.body;
+    const { plan: requestedPlan, userId, carbType, dinnerCarbType, mealType, lunchDinner, mealStartDate, allergy, spiceLevel, flavourPreferences, couponCode, useWallet } = req.body;
 
     let buyer = null;
-    if (couponCode) {
+    if (couponCode || useWallet) {
       buyer = await requireAuth(req, res);
       if (!buyer) return;
       if (String(buyer._id) !== String(userId)) {
-        return res.status(403).json({ message: 'You can only use a coupon on your own purchase.' });
+        return res.status(403).json({ message: 'You can only use a coupon or wallet credit on your own purchase.' });
       }
     }
 
@@ -1083,15 +1092,21 @@ const createRazorpayOrder = async (req, res) => {
     const taste = await cleanTastePreferences({ spiceLevel, flavourPreferences });
 
     let applied = null;
-    if (buyer) {
+    if (buyer && couponCode) {
       applied = await evaluateCoupon({ user: buyer, code: couponCode, kind: 'plan', planName: plan.name, amount: price });
       if (applied.error) return res.status(400).json({ message: applied.error, code: 'COUPON_INVALID' });
     }
     const discount = applied ? applied.discount : 0;
     const payable = Math.round((price - discount) * 100) / 100;
+    let walletUse = 0;
+    if (useWallet && buyer) {
+      await releaseUserHolds(buyer._id);
+      walletUse = walletUseFor(await walletBalance(buyer._id), payable);
+    }
+    const toPay = round2(payable - walletUse);
 
     const options = {
-      amount: Math.round(payable * 100),
+      amount: Math.round(toPay * 100),
       currency: 'INR',
       receipt: `order_${Date.now()}`,
       notes: {
@@ -1106,7 +1121,8 @@ const createRazorpayOrder = async (req, res) => {
         allergy,
         spiceLevel: taste.spiceLevel,
         flavourPreferences: taste.flavourPreferences.join(',').slice(0, 255),
-        ...(applied ? { couponCode: applied.coupon.code, couponDiscount: discount, listPrice: price } : {})
+        ...(applied ? { couponCode: applied.coupon.code, couponDiscount: discount, listPrice: price } : {}),
+        ...(walletUse > 0 ? { walletUsed: walletUse, listPrice: price } : {})
       }
     };
 
@@ -1119,11 +1135,14 @@ const createRazorpayOrder = async (req, res) => {
         itemLabel: plan.name,
         listPrice: price,
         discount,
-        paid: payable,
+        paid: toPay,
         razorpayOrderId: order.id,
         newCustomer: applied.newCustomer
       });
       if (reserved.error) return res.status(400).json({ message: reserved.error, code: 'COUPON_INVALID' });
+    }
+    if (walletUse > 0) {
+      await reserveWallet({ userId: buyer._id, amount: walletUse, orderId: order.id, note: `Used on ${plan.name}` });
     }
     res.json({
       orderId: order.id,
@@ -1132,6 +1151,7 @@ const createRazorpayOrder = async (req, res) => {
       keyId: process.env.RAZORPAY_KEY_ID,
       listPrice: price,
       discount,
+      walletUsed: walletUse,
       couponCode: applied ? applied.coupon.code : ''
     });
   } catch (error) {
@@ -1233,11 +1253,14 @@ const verifyPayment = async (req, res) => {
       allergy: allergy || '',
       ...(await cleanTastePreferences({ spiceLevel, flavourPreferences })),
       ...couponFieldsFromNotes(paidNotes),
+      ...walletFieldsFromNotes(paidNotes),
       status: newStatus
     });
 
     const savedSubscription = await subscription.save();
     await markCouponUsed(razorpay_order_id, { refId: savedSubscription._id, paymentId: razorpay_payment_id });
+    await captureWallet(razorpay_order_id, { subscriptionId: savedSubscription._id });
+    await rewardReferral(savedSubscription);
     console.log(`Subscription saved as '${newStatus}' for order:`, razorpay_order_id);
     notifyPurchase(userId, plan, mealCount, savedSubscription.subscriptionStartDate);
     await logSubscriptionActivity(savedSubscription);
@@ -1436,11 +1459,14 @@ const handleRazorpayWebhook = async (req, res) => {
         allergy: allergy || '',
         ...(await cleanTastePreferences({ spiceLevel, flavourPreferences })),
         ...couponFieldsFromNotes(notes),
+        ...walletFieldsFromNotes(notes),
         status: newStatus
       });
 
       await subscription.save();
       await markCouponUsed(orderId, { refId: subscription._id, paymentId: payment.id });
+      await captureWallet(orderId, { subscriptionId: subscription._id });
+      await rewardReferral(subscription);
       console.log(`Webhook: saved subscription as '${newStatus}' for user ${userId}, order ${orderId}`);
       notifyPurchase(userId, plan, mealCount, subscription.subscriptionStartDate);
       await logSubscriptionActivity(subscription);
@@ -1508,6 +1534,10 @@ const cancelQueuedPlan = async (req, res) => {
     sub.nextDayLunchMeals = 0;
     sub.nextDayDinnerMeals = 0;
     await sub.save();
+    if (sub.refundId) {
+      await refundWalletUse(sub);
+      await reverseReferral(sub);
+    }
 
     console.log(`Admin cancelled and refunded queued subscription ${subscriptionId} for user ${sub.userId}`);
     res.json({ 

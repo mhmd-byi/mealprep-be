@@ -124,9 +124,15 @@ const buildInvoicePdf = ({ subscription, customer, amount, carbLabel }) =>
     doc.fillColor(MUTED).font('Helvetica').fontSize(9).text(details.join('  |  '), left + 10, doc.y + 3, { width: width - 190 });
     const rowEnd = doc.y;
     const couponDiscount = Number(subscription.couponDiscount) > 0 ? Number(subscription.couponDiscount) : 0;
+    const walletUsed = Number(subscription.walletUsed) > 0 ? Number(subscription.walletUsed) : 0;
     doc.fillColor(INK).font('Helvetica').fontSize(11);
     doc.text(String(subscription.totalMeals), right - 170, y, { width: 60, align: 'right' });
-    doc.text(formatMoney(couponDiscount > 0 ? Number(subscription.listPrice) || amount + couponDiscount : amount), right - 120, y, { width: 110, align: 'right' });
+    doc.text(
+      formatMoney(couponDiscount > 0 || walletUsed > 0 ? Number(subscription.listPrice) || amount + couponDiscount + walletUsed : amount),
+      right - 120,
+      y,
+      { width: 110, align: 'right' }
+    );
 
     y = rowEnd + 14;
     doc.moveTo(left, y).lineTo(right, y).strokeColor(LINE).lineWidth(1).stroke();
@@ -135,6 +141,12 @@ const buildInvoicePdf = ({ subscription, customer, amount, carbLabel }) =>
     if (couponDiscount > 0) {
       doc.fillColor(MUTED).font('Helvetica').fontSize(10).text(`Coupon (${subscription.couponCode})`, right - 260, y, { width: 130, align: 'right' });
       doc.fillColor(INK).font('Helvetica').fontSize(11).text(`- ${formatMoney(couponDiscount)}`, right - 125, y - 1, { width: 125, align: 'right' });
+      y += 22;
+    }
+
+    if (walletUsed > 0) {
+      doc.fillColor(MUTED).font('Helvetica').fontSize(10).text('Wallet credit', right - 260, y, { width: 130, align: 'right' });
+      doc.fillColor(INK).font('Helvetica').fontSize(11).text(`- ${formatMoney(walletUsed)}`, right - 125, y - 1, { width: 125, align: 'right' });
       y += 22;
     }
 
