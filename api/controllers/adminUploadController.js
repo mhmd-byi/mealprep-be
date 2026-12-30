@@ -1,10 +1,11 @@
 const crypto = require('crypto');
 const Note = require('../models/noteModel');
+const DashboardBanner = require('../models/dashboardBannerModel');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { isConfigured, uploadImage, deleteImageByUrl, keyFromUrl } = require('../utils/s3Storage');
 const { decodeImageBody } = require('../utils/imageUpload');
 
-const FOLDERS = ['note', 'meal', 'menu', 'product', 'plan'];
+const FOLDERS = ['note', 'meal', 'menu', 'product', 'plan', 'banner'];
 
 const uploadAdminImage = async (req, res) => {
   try {
@@ -39,11 +40,14 @@ const deleteUnsavedNoteImage = async (req, res) => {
 
     const url = typeof req.body.url === 'string' ? req.body.url : '';
     const key = keyFromUrl(url);
-    if (!key || !key.startsWith('note-')) {
+    if (!key || !(key.startsWith('note-') || key.startsWith('banner-'))) {
       return res.status(400).json({ message: 'That image cannot be deleted here.' });
     }
-    if (await Note.exists({ 'attachments.url': url })) {
+    if (key.startsWith('note-') && (await Note.exists({ 'attachments.url': url }))) {
       return res.status(409).json({ message: 'That image is attached to a note.' });
+    }
+    if (key.startsWith('banner-') && (await DashboardBanner.exists({ imageUrl: url }))) {
+      return res.status(409).json({ message: 'That image is used by a banner.' });
     }
 
     await deleteImageByUrl(url);
