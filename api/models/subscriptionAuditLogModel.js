@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
 
 const WALLET_ACTIONS = ['wallet_payout', 'wallet_payout_undo', 'wallet_adjust'];
+const TRAINER_ACTIONS = ['trainer_update', 'trainer_link'];
 const KEPT_AFTER_ACCOUNT_DELETION = ['delete_account', 'wallet_payout', 'wallet_payout_undo'];
 
 const subscriptionAuditLogSchema = new Schema(
@@ -40,12 +41,12 @@ const subscriptionAuditLogSchema = new Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Subscription',
       required: function () {
-        return this.action !== 'delete_account' && !WALLET_ACTIONS.includes(this.action);
+        return this.action !== 'delete_account' && !WALLET_ACTIONS.includes(this.action) && !TRAINER_ACTIONS.includes(this.action);
       }
     },
     action: {
       type: String,
-      enum: ['create', 'update', 'cancel', 'delete_account', ...WALLET_ACTIONS],
+      enum: ['create', 'update', 'cancel', 'delete_account', ...WALLET_ACTIONS, ...TRAINER_ACTIONS],
       required: true
     },
     reason: {
@@ -63,4 +64,5 @@ const subscriptionAuditLogSchema = new Schema(
 
 module.exports = mongoose.model('SubscriptionAuditLog', subscriptionAuditLogSchema);
 module.exports.WALLET_ACTIONS = WALLET_ACTIONS;
+module.exports.TRAINER_ACTIONS = TRAINER_ACTIONS;
 module.exports.KEPT_AFTER_ACCOUNT_DELETION = KEPT_AFTER_ACCOUNT_DELETION;

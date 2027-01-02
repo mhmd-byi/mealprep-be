@@ -25,7 +25,8 @@ const { deleteCustomerData } = require('../utils/deleteCustomerData');
 const SubscriptionAuditLog = require('../models/subscriptionAuditLogModel');
 const { walletBalance } = require('../utils/wallet');
 const { createRateLimiter, clientIp } = require('../utils/rateLimiter');
-const { getReferralSettings, findReferrerByCode, attachReferral, normalizeCode } = require('../utils/referrals');
+const { getReferralSettings, findReferrerByCode, attachReferral, normalizeCode, canUseCode } = require('../utils/referrals');
+const TrainerProfile = require('../models/trainerProfileModel');
 require('dotenv').config();
 
 const HIDDEN_USER_FIELDS = '-password -confirmPassword -resetPasswordToken -resetPasswordExpires -resetLink';
@@ -155,11 +156,11 @@ const createUser = async function (req, res) {
     let useReferral = false;
     if (referralCode) {
       const referralSettings = await getReferralSettings();
-      if (referralSettings.enabled) {
-        if (!(await findReferrerByCode(referralCode))) {
-          throw new ApiError("That referral code isn't valid. Check it, or leave it empty.", 400);
-        }
+      const referrer = await findReferrerByCode(referralCode);
+      if (await canUseCode(referrer, referralSettings)) {
         useReferral = true;
+      } else if (referralSettings.enabled) {
+        throw new ApiError("That referral code isn't valid. Check it, or leave it empty.", 400);
       }
     }
     const newUser = new User({
@@ -400,9 +401,11 @@ const getUserById = async (req, res) => {
     }, { lunchMeals: 0, dinnerMeals: 0, nextDayLunchMeals: 0, nextDayDinnerMeals: 0 });
 
     const cancellations = await MealCancellation.find({ userId: user._id }).sort({ startDate: 1 }).lean();
+    const isTrainer = user.role === 'user' && Boolean(await TrainerProfile.exists({ userId: user._id, active: true }));
 
     res.json({
       ...user,
+      isTrainer,
       mealCounts,
       subscriptions,
       cancellations,

@@ -13,7 +13,10 @@ const referralSchema = new Schema(
     referrerReward: { type: Number, default: 0 },
     refereeReward: { type: Number, default: 0 },
     note: { type: String, default: '', maxlength: 200 },
-    rewardedAt: { type: Date, default: null }
+    rewardedAt: { type: Date, default: null },
+    viaTrainer: { type: Boolean, default: false },
+    commissionUntil: { type: Date, default: null },
+    linkedById: { type: Schema.Types.ObjectId, default: null }
   },
   { timestamps: true }
 );

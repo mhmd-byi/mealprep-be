@@ -20,6 +20,7 @@ const WalletTransaction = require('../models/walletTransactionModel');
 const Referral = require('../models/referralModel');
 const CustomerLabel = require('../models/customerLabelModel');
 const LabelEdit = require('../models/labelEditModel');
+const TrainerProfile = require('../models/trainerProfileModel');
 
 const countOf = (result) => (result && (result.deletedCount ?? result.nModified ?? result.modifiedCount)) || 0;
 
@@ -48,6 +49,7 @@ const deleteCustomerData = async (user) => {
     customerNotes: Note.deleteMany({ customerId: userId }),
     customerLabels: CustomerLabel.deleteMany({ userId }),
     labelEdits: LabelEdit.deleteMany({ userId }),
+    trainerProfiles: TrainerProfile.deleteMany({ userId }),
     mobileOtps: user.mobile ? ConfirmMobileOtp.deleteMany({ mobileNumber: user.mobile }) : Promise.resolve(null)
   };
 

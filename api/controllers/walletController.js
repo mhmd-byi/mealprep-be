@@ -7,6 +7,7 @@ const WalletTransaction = require('../models/walletTransactionModel');
 const Expense = require('../models/expenseModel');
 const ExpenseCategory = require('../models/expenseCategoryModel');
 const SubscriptionAuditLog = require('../models/subscriptionAuditLogModel');
+const TrainerProfile = require('../models/trainerProfileModel');
 const { requireAuth } = require('../utils/requireAuth');
 const { requireAdmin } = require('../utils/requireAdmin');
 const { nowIST, parseCalendarDate, todayCalendarDateUTC, calendarDateKey } = require('../utils/dateUtils');
@@ -24,8 +25,12 @@ const {
   cleanSettings,
   ensureReferralCode,
   findReferrerByCode,
-  attachReferral
+  attachReferral,
+  canUseCode,
+  trainerRateFor
 } = require('../utils/referrals');
+const { EMPTY_TOTALS, trainerTotals, trainerMembers, statementEntries, payoutNote } = require('../utils/trainers');
+const { notifyTrainer } = require('../utils/trainerNotify');
 
 const serverError = (res, label, error) => {
   console.error(`Error ${label}:`, error);
@@ -52,31 +57,53 @@ const shapeTransaction = (tx) => ({
   createdAt: tx.createdAt
 });
 
+const shapeTrainerTransaction = (tx) => ({
+  ...shapeTransaction(tx),
+  note: tx.kind === 'payout' ? payoutNote(tx) : tx.note,
+  ...(tx.kind === 'commission' ? { planName: tx.planName, rate: tx.rate } : {})
+});
+
 const getMyWallet = async (req, res) => {
   try {
     const user = await requireAuth(req, res);
     if (!user) return;
     const settings = await getReferralSettings();
-    const [balance, history, referrals, ownReferral, hasPaidPlan] = await Promise.all([
+    const profile = user.role === 'user' ? await TrainerProfile.findOne({ userId: user._id }).lean() : null;
+    const isTrainer = Boolean(profile && profile.active);
+    const [balance, history, referrals, ownReferral, hasPaidPlan, anyTrainer] = await Promise.all([
       walletBalance(user._id),
-      walletHistory(user._id, 50, { forCustomer: true }),
+      walletHistory(user._id, profile ? 100 : 50, { forCustomer: !profile }),
       Referral.find({ referrerId: user._id }).sort({ createdAt: -1 }).limit(50).populate('refereeId', 'firstName lastName').lean(),
       Referral.findOne({ refereeId: user._id }).lean(),
-      Subscription.exists({ userId: user._id, $or: [{ orderId: { $nin: [null, ''] } }, { paymentId: { $nin: [null, ''] } }] })
+      Subscription.exists({ userId: user._id, $or: [{ orderId: { $nin: [null, ''] } }, { paymentId: { $nin: [null, ''] } }] }),
+      settings.enabled ? Promise.resolve(true) : TrainerProfile.exists({ active: true })
     ]);
     const code = user.role === 'user' ? await ensureReferralCode(user) : '';
     const earned = history.filter((tx) => tx.kind === 'referral_reward').reduce((sum, tx) => sum + tx.amount, 0);
+    let trainer = null;
+    if (profile) {
+      const [totals, members] = await Promise.all([trainerTotals([user._id]), trainerMembers(user._id)]);
+      trainer = {
+        active: profile.active,
+        rate: trainerRateFor(profile, settings),
+        months: settings.trainerMonths,
+        gymName: profile.gymName || '',
+        totals: totals.get(String(user._id)) || EMPTY_TOTALS,
+        members
+      };
+    }
     res.json({
       balance,
-      transactions: history.map(shapeTransaction),
+      transactions: history.map(profile ? shapeTrainerTransaction : shapeTransaction),
+      trainer,
       referral: {
-        enabled: settings.enabled,
+        enabled: settings.enabled || isTrainer,
         code,
         referrerReward: settings.referrerReward,
         refereeReward: settings.refereeReward,
         minMeals: settings.minMeals,
         earned: round2(earned),
-        canApplyCode: settings.enabled && !ownReferral && !hasPaidPlan && user.role === 'user',
+        canApplyCode: Boolean(anyTrainer) && !ownReferral && !hasPaidPlan && user.role === 'user',
         usedCode: ownReferral ? ownReferral.code : ''
       },
       referrals: referrals.map((item) => ({
@@ -107,12 +134,26 @@ const applyReferralCode = async (req, res) => {
   }
 };
 
+const getMyStatement = async (req, res) => {
+  try {
+    const user = await requireAuth(req, res);
+    if (!user) return;
+    if (!(await TrainerProfile.exists({ userId: user._id }))) return res.status(403).json({ message: 'Statements are only for trainers.' });
+    const statement = await statementEntries(user._id, String(req.query.month || ''));
+    if (!statement) return res.status(400).json({ message: 'Choose a month.' });
+    res.json(statement);
+  } catch (error) {
+    serverError(res, 'loading the earnings statement', error);
+  }
+};
+
 const checkReferralCode = async (req, res) => {
   try {
     const settings = await getReferralSettings();
-    if (!settings.enabled) return res.json({ valid: false, enabled: false });
     const referrer = await findReferrerByCode(req.query.code);
-    res.json({ valid: Boolean(referrer), enabled: true, refereeReward: settings.refereeReward });
+    const usable = await canUseCode(referrer, settings);
+    if (!settings.enabled && !usable) return res.json({ valid: false, enabled: false });
+    res.json({ valid: usable, enabled: true, refereeReward: settings.refereeReward });
   } catch (error) {
     serverError(res, 'checking a referral code', error);
   }
@@ -183,7 +224,7 @@ const walletSummary = async (req, res) => {
     const [outstanding, issued, used, counts, paidOut] = await Promise.all([
       WalletTransaction.aggregate([{ $match: { status: 'posted' } }, { $group: { _id: null, total: { $sum: '$amount' } } }]),
       WalletTransaction.aggregate([
-        { $match: { status: 'posted', amount: { $gt: 0 }, kind: { $in: ['referral_reward', 'referral_bonus', 'admin_adjust'] }, createdAt: { $gte: monthStart } } },
+        { $match: { status: 'posted', amount: { $gt: 0 }, kind: { $in: ['referral_reward', 'referral_bonus', 'admin_adjust', 'commission'] }, createdAt: { $gte: monthStart } } },
         { $group: { _id: null, total: { $sum: '$amount' } } }
       ]),
       WalletTransaction.aggregate([
@@ -369,6 +410,13 @@ const payoutCustomerWallet = async (req, res) => {
       if (expense) await Expense.deleteOne({ _id: expense._id });
       throw error;
     }
+    if (await TrainerProfile.exists({ userId: customer._id })) {
+      await notifyTrainer(customer._id, {
+        title: `₹${amount.toLocaleString('en-IN')} paid to you`,
+        body: `Sent by ${paymentMethod}${reference ? ` (ref ${reference})` : ''}. See My Earnings for details.`,
+        dedupeKey: `payout:${tx._id}`
+      });
+    }
     res.status(201).json({ balance: await walletBalance(customer._id), inExpenses: Boolean(expense) });
   } catch (error) {
     serverError(res, "paying out the customer's wallet", error);
@@ -514,6 +562,7 @@ const listWalletBalances = async (req, res) => {
 
 module.exports = {
   getMyWallet,
+  getMyStatement,
   applyReferralCode,
   checkReferralCode,
   getSettings,
